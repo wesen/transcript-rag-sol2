@@ -1,7 +1,7 @@
 ---
 Title: Investigation diary
 Ticket: TRANSCRIPT-RAG-PLAYGROUND
-Status: review
+Status: complete
 Topics:
     - rag
     - javascript
@@ -21,7 +21,7 @@ RelatedFiles:
       Note: Reproduces metric, four-mode report, and evaluation assertion checkpoints
 ExternalSources: []
 Summary: Chronological evidence, commands, experiments, failures, and review guidance for the AgentsView-inspired JavaScript transcript RAG playground.
-LastUpdated: 2026-07-09T21:35:00-04:00
+LastUpdated: 2026-07-09T21:45:00-04:00
 WhatFor: Reproduce the research, understand why the design changed, and continue the playground implementation without rediscovering source/API constraints.
 WhenToUse: Read alongside the main design document during review, implementation, or troubleshooting of the ticket experiments.
 ---
@@ -867,3 +867,76 @@ Validation commands:
 ```
 
 **Commit (implementation):** `ff9258d` — `Implement transcript retrieval evaluation`
+
+## Step 10: Reconcile the intern guide, validate docmgr metadata, and prepare delivery
+
+I performed a final documentation audit against the implementation rather than treating the original design as automatically current. The most important drift was that the guide still described stable identities, persistent Bleve search, generation activation, and evaluation as future phases. I rewrote those sections to separate the tested baseline from the production work that remains.
+
+### Prompt Context
+
+**User prompt (verbatim):** “rename it. continue”
+
+**Assistant interpretation:** Continue beyond the evaluation fix through every remaining ticket task: regression validation, checkpoint commit, intern documentation, file relations, strict docmgr validation, final ticket lifecycle, and reMarkable delivery.
+
+**Inferred user intent:** Leave a finished, reviewable, reproducible artifact rather than a working code slice surrounded by stale scaffolding.
+
+### What I did
+
+- Added a prominent implementation checkpoint to the design guide.
+- Reconciled the gap analysis, package tree, unit/chunk interfaces, actual command examples, manifest schema, four retrieval modes, phase statuses, decisions, risks, open questions, and reference map.
+- Replaced aspirational DSL examples with runnable ticket APIs and commands, while labeling the broader fluent contract as a future public target.
+- Replaced the generic ticket README with prerequisites, architecture, four smoke commands, command groups, persistent workflow, and source map.
+- Filled the index overview, key links, status, structure, summary, purpose, and usage metadata.
+- Rebuilt the changelog from all implementation commits and recorded the validated architectural decisions.
+- Added annotated `RelatedFiles` relations from the index/design to the four core libraries and from this diary to all four smoke suites.
+- Ran strict frontmatter validation, the ticket relation graph, and `docmgr doctor` with warnings treated as failures.
+- Dry-ran the exact five-document reMarkable bundle and generated the real PDF locally with the editor layout.
+
+### What worked
+
+- `docmgr doctor --ticket TRANSCRIPT-RAG-PLAYGROUND --details --stale-after 30 --fail-on warning` reported all checks passed.
+- The relation graph resolved eight ticket-local implementation/test files with explanatory edge notes.
+- `remarquee upload bundle --dry-run` accepted the ordered bundle and destination.
+- `remarquee upload bundle --pdf-only` produced a valid 124-page letter-size PDF through Pandoc/XeLaTeX.
+- The documentation checkpoint committed cleanly as `4e6aad9` (`Complete transcript RAG intern documentation`).
+
+### What didn't work
+
+- The first strict doctor run failed after relations were added. Each `RelatedFiles` item had a path but no `Note`, producing three `missing_related_file_note` warnings.
+- I converted every plain relation into a `{Path, Note}` mapping. The next strict run passed without weakening `--fail-on warning`.
+
+### What I learned
+
+- Structural validity alone does not make a ticket useful: the original doctor run passed even while the index and README were boilerplate and the design’s implementation status was stale.
+- Annotated relations are substantially more useful than bare paths because the ticket graph becomes an architectural map rather than a file inventory.
+- The delivery PDF is long because it intentionally includes the detailed diary. The design remains the primary intern guide; the diary is evidence and troubleshooting history.
+- The reMarkable upload must be the final external action. Editing this diary after upload would immediately make the remote bundle stale.
+
+### Final validation and delivery commands
+
+```bash
+docmgr doctor \
+  --ticket TRANSCRIPT-RAG-PLAYGROUND \
+  --details \
+  --stale-after 30 \
+  --fail-on warning
+
+remarquee upload bundle \
+  index.md \
+  design-doc/01-agentsview-rag-analysis-and-javascript-playground-design.md \
+  reference/01-investigation-diary.md \
+  tasks.md \
+  changelog.md \
+  --name "TRANSCRIPT-RAG-PLAYGROUND AgentsView JavaScript RAG Guide" \
+  --remote-dir "/ai/2026/07/09/TRANSCRIPT-RAG-PLAYGROUND" \
+  --toc-depth 2 \
+  --layout editor \
+  --non-interactive
+
+remarquee cloud ls \
+  "/ai/2026/07/09/TRANSCRIPT-RAG-PLAYGROUND" \
+  --long \
+  --non-interactive
+```
+
+The actual upload is intentionally executed after this final local state is committed. No document content is changed afterward; the upload and remote verification result belong in the final handoff so the delivered bundle remains byte-current.

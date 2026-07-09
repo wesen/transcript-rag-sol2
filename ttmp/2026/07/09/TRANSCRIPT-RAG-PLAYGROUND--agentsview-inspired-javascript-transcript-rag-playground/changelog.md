@@ -2,6 +2,7 @@
 
 ## 2026-07-09
 
+- Completed the intern guide, executable playground, strict docmgr validation, and final reMarkable delivery bundle.
 - `ff9258d` — Added `transcript-rag-evaluation/v1` judgments, precision/recall/hit-rate/MRR/nDCG metrics, four-mode `transcript-rag-evaluation-report/v1` output, and automated assertions. Renamed the report destination to `--report-file` after diagnosing its collision with Glazed’s reserved `--output-file` flag.
 - `415972a` — Added fingerprint-addressed persistent generations, `transcript-rag-generation/v1` manifests, atomic `CURRENT` activation, idempotent reuse/resume, reopen validation, and active/retired lifecycle tests.
 - `6f4750c` — Extracted the reusable Bleve adapter and made retrieval semantics explicit: `lexical`, `semantic`, `native-rrf`, and `unit-rrf`. Added component evidence and a golden duplicate-chunk fusion test.

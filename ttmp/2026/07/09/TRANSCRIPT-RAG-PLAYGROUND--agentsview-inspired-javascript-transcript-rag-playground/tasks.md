@@ -8,4 +8,4 @@
 - [x] Implement reusable Bleve indexing and search adapters with lexical, semantic, hybrid, and explicit unit-level fusion <!-- t:zvo5 -->
 - [x] Implement persistent manifests and an AgentsView-style building/active/retired generation lifecycle <!-- t:1fmz -->
 - [x] Implement retrieval evaluation fixtures, metrics, experiment reports, and automated assertions <!-- t:tc3l -->
-- [ ] Complete intern documentation, diary, file relations, changelog, docmgr validation, and reMarkable delivery <!-- t:xmx1 -->
+- [x] Complete intern documentation, diary, file relations, changelog, docmgr validation, and reMarkable delivery <!-- t:xmx1 -->
