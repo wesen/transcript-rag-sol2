@@ -23,6 +23,7 @@ xgoja build \
 "${binary}" playground generations build "${sample}" "${store}" \
   --chunk-size 120 \
   --chunk-overlap 18 \
+  --embed-profile deterministic-hash-smoke-only \
   --output json
 
 "${binary}" playground generations search "${store}" "semantic retrieval" \
@@ -34,6 +35,7 @@ xgoja build \
 "${binary}" playground generations build "${sample}" "${store}" \
   --chunk-size 120 \
   --chunk-overlap 18 \
+  --embed-profile deterministic-hash-smoke-only \
   --output json
 
 "${binary}" playground generations verify-reuse "${store}" --output json
@@ -41,6 +43,7 @@ xgoja build \
 "${binary}" playground generations build "${sample}" "${store}" \
   --chunk-size 90 \
   --chunk-overlap 12 \
+  --embed-profile deterministic-hash-smoke-only \
   --output json
 
 "${binary}" playground generations status "${store}" --output json

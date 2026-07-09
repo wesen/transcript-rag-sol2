@@ -1,4 +1,5 @@
 const rag = require("./lib/rag");
+const embedderProfiles = require("./lib/embedder-profiles");
 const generations = require("./lib/generations");
 
 __package__({
@@ -24,9 +25,9 @@ function buildPlan(snapshot, embedder) {
   return { ...input, fingerprint: rag.utilities.fingerprint(input) };
 }
 
-function generationBuild(file, root, chunkSize, chunkOverlap) {
+function generationBuild(file, root, chunkSize, chunkOverlap, embedProfile) {
   const snapshot = compileSnapshot(file, chunkSize, chunkOverlap);
-  const embedder = rag.embedders.hash({ dimensions: 64 });
+  const embedder = embedderProfiles.create(embedProfile);
   return generations.build({
     root,
     plan: buildPlan(snapshot, embedder),
@@ -46,12 +47,16 @@ __verb__("generationBuild", {
     root: { argument: true, help: "Generation store root" },
     chunkSize: { type: "int", default: 120, help: "Maximum runes per chunk" },
     chunkOverlap: { type: "int", default: 18, help: "Overlapping runes between chunks" },
+    embedProfile: {
+      default: "ollama-nomic-embedding",
+      help: "Geppetto embedding profile slug; deterministic-hash-smoke-only is reserved for offline tests",
+    },
   },
 });
 
 function generationSearch(root, query, limit, mode, overfetch, rankConstant) {
   const manifest = generations.activeManifest(root);
-  const embedder = rag.embedders.hash({ dimensions: Number(manifest.plan.embedder.dimensions) });
+  const embedder = embedderProfiles.fromSpec(manifest.plan.embedder);
   const active = generations.openActive({ root, embedder });
   try {
     return {

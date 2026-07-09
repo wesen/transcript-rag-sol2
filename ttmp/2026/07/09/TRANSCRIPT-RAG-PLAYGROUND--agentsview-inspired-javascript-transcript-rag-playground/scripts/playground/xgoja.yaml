@@ -48,6 +48,10 @@ runtime:
     - provider: geppetto
       name: geppetto
       as: geppetto
+      config:
+        defaultProfileRegistries:
+          - /home/manuel/code/wesen/2026-07-09--transcript-rag-sol2/ttmp/2026/07/09/TRANSCRIPT-RAG-PLAYGROUND--agentsview-inspired-javascript-transcript-rag-playground/scripts/playground/profiles.yaml
+        defaultProfile: ollama-nomic-embedding
     - provider: goja-bleve
       name: bleve
       as: bleve

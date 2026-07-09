@@ -1,6 +1,7 @@
 const fs = require("fs");
 const rag = require("./lib/rag");
 const evaluation = require("./lib/evaluation");
+const embedderProfiles = require("./lib/embedder-profiles");
 const generations = require("./lib/generations");
 
 __package__({
@@ -26,7 +27,7 @@ function runEvaluation(datasetFile, root, modes, limit, reportFile) {
   const datasetText = fs.readFileSync(datasetFile, "utf8");
   const dataset = JSON.parse(datasetText);
   const manifest = generations.activeManifest(root);
-  const embedder = rag.embedders.hash({ dimensions: Number(manifest.plan.embedder.dimensions) });
+  const embedder = embedderProfiles.fromSpec(manifest.plan.embedder);
   const active = generations.openActive({ root, embedder });
   try {
     const body = evaluation.evaluate({
@@ -47,6 +48,7 @@ function runEvaluation(datasetFile, root, modes, limit, reportFile) {
         generationId: manifest.generationId,
         planFingerprint: manifest.planFingerprint,
         corpusFingerprint: manifest.corpusFingerprint,
+        embedder: manifest.plan.embedder,
       },
       ...body,
     };

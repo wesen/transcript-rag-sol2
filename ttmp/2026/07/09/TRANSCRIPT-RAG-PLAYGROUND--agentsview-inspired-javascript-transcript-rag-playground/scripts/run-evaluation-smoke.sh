@@ -25,6 +25,7 @@ xgoja build \
 "${binary}" playground generations build "${sample}" "${store}" \
   --chunk-size 120 \
   --chunk-overlap 18 \
+  --embed-profile deterministic-hash-smoke-only \
   --output json
 
 "${binary}" playground evaluation-tests metric-tests --output json
