@@ -740,3 +740,120 @@ Store layout:
 ```
 
 The generated host’s `fs` capability is not path-sandboxed. The playground confines its own smoke paths by convention to the ignored ticket `work/` directory; a production wrapper should enforce an approved generation root.
+
+**Commit (implementation):** `415972a` — `Implement persistent RAG generations`
+
+## Step 9: Implement retrieval evaluation and experiment reports
+
+I added a small, deterministic evaluation workbench around the active generation API. It reads versioned unit-level relevance judgments, executes the same query against explicitly named retrieval modes, computes per-query and aggregate metrics, and writes a fingerprinted JSON report that retains ranked hits, citations, and component evidence.
+
+### Prompt Context
+
+**User prompt (verbatim):** “Implement, task by task, keep a detailed diary as you work, commit at appropriate intervals.” Later, after diagnosis: “rename it. continue”
+
+**Assistant interpretation:** Complete the next unchecked task as an isolated checkpoint, diagnose the partially written evaluation slice before committing it, preserve failures in this diary, and continue only after all earlier smoke suites still pass.
+
+**Inferred user intent:** Turn retrieval choices into reproducible experiments so chunking and search variants can be compared with evidence instead of subjective inspection.
+
+### What I did
+
+- Added `scripts/playground/fixtures/evaluation.json`, a versioned two-query graded unit-judgment fixture.
+- Added `scripts/playground/verbs/lib/evaluation.js` with dataset validation, DCG, precision@K, recall@K, hit rate@K, reciprocal rank, nDCG@K, and aggregate means.
+- Added `scripts/playground/verbs/evaluation.js` with `rag-eval run` and `rag-eval verify-report` commands.
+- Reopened the active generation for each evaluation run and reconstructed its deterministic embedder from the persisted plan.
+- Executed `lexical`, `semantic`, `native-rrf`, and `unit-rrf` against identical queries and limits.
+- Added `transcript-rag-evaluation-report/v1`, including dataset fingerprint, generation/plan/corpus identities, per-mode aggregates, per-query metrics, normalized hits, citations, and component ranks/scores.
+- Added atomic JSON report writes.
+- Added `scripts/playground/verbs/evaluation_selftest.js` with deterministic metric contracts and a miss case.
+- Added `scripts/run-evaluation-smoke.sh` to build a real FAISS-enabled generation, run metric tests, produce a report, and assert its structural and retrieval invariants.
+- Renamed the report destination field from `outputFile` to `reportFile`, exposed as `--report-file`, after diagnosing a framework flag collision.
+- Re-ran the base, vector, generation-lifecycle, and evaluation smoke suites after the fix.
+
+### Why
+
+- A plan fingerprint says what was configured; evaluation judgments and metrics say whether a configuration helped on known information needs.
+- Unit-level judgments match the AgentsView retrieval object and avoid scoring overlapping chunks as independent answers.
+- Retaining the exact generation and dataset fingerprints makes a report attributable and comparable.
+- Keeping native chunk-level RRF and explicit unit-level RRF as separate mode names prevents reports from treating different algorithms as equivalent.
+- Per-query hits and component evidence are required to explain an aggregate change; a mean alone cannot reveal whether lexical or semantic retrieval supplied the relevant unit.
+
+### What worked
+
+- Exact metric tests passed for precision, recall, hit rate, reciprocal rank, graded nDCG, and a complete miss.
+- All four modes evaluated two queries at K=3 without duplicate unit keys.
+- The unit-level RRF smoke produced mean precision@3 `0.5`, mean recall@3 `0.75`, mean hit rate@3 `1.0`, MRR `1.0`, and mean nDCG@3 approximately `0.95866`.
+- The report linked results to generation `g-ba56c8e79a23cf54-5f7f0e631d9bd4de` and dataset fingerprint `sha256:31d36bf2c9ecfb16ec7014d189a8da39e5d945f61b547afd93f1ce05c9c77ce1` in the deterministic smoke run.
+- The report verifier asserted schema, four-mode coverage, query counts, unit uniqueness, minimum unit-RRF recall, and nonzero MRR.
+- All three pre-existing regression smokes passed after evaluation was added.
+
+### What didn't work
+
+- The first end-to-end evaluation smoke failed before generation build with:
+
+```text
+Error: unknown flag: --chunk-size
+```
+
+  The `--chunk-size` field itself was valid. Generated help exposed only the new `rag-eval` parent and none of the existing jsverb packages, showing that command registration had stopped partway through.
+- The cause was the new `outputFile` jsverb field. Camel-case conversion exposed it as `--output-file`, which collides with Glazed’s built-in output formatter flag. Command mounting retained a partial `rag-eval` parent, so the later symptom misleadingly appeared on the unrelated `generations build` command.
+- Renaming the application field to `reportFile` / `--report-file` removed the collision. The next evaluation smoke and every regression smoke passed.
+
+### What I learned
+
+- A command-tree registration failure can surface as an “unknown flag” on a previously valid command; inspect the full generated help before assuming the leaf command’s field binding changed.
+- Jsverb application fields must avoid Glazed framework flag names such as `output-file`.
+- Evaluation assertions must prove semantic retrieval is actually participating. A plausible hybrid score can otherwise be generated by only the lexical leg.
+- The deterministic hash embedder is appropriate for plumbing and schema contracts, but its metric values are not evidence of production semantic quality.
+
+### What was tricky to build
+
+- Evaluation needs to preserve both unit identity and representative chunk evidence. Judgments target `unitKey`, while reports retain `chunkKey`, citation, and component records for diagnosis.
+- Precision@K deliberately divides by K even when a mode returns fewer hits; this is the conventional fixed-cutoff definition and penalizes short result lists.
+- nDCG uses graded relevance while precision, recall, hit rate, and reciprocal rank use positive relevance as binary membership.
+- Report generation has two output channels: Glazed formats the command result, while `--report-file` persists the reusable experiment artifact. Naming them distinctly is part of the API contract.
+
+### What warrants a second pair of eyes
+
+- Review whether future production datasets should count multiple relevant chunks within one unit or remain strictly unit-judged.
+- Review the initial report thresholds; `recall >= 0.5` and nonzero MRR prove signal, not quality.
+- Confirm whether reports should include elapsed time, index size, and embedding/query latency before the first larger experiment matrix.
+- Review whether ties should receive deterministic ordinal ranks or average statistical ranks; current retrieval results already arrive in deterministic order.
+
+### What should be done in the future
+
+- Replace the smoke-only judgments with a curated, versioned corpus containing query families, negative cases, and adjudication notes.
+- Add experiment-matrix execution across chunk sizes, overlaps, document strategies, embedders, and fusion constants.
+- Add paired comparison output and explicit regression budgets rather than a single absolute smoke threshold.
+- Add citation-validity and answer-grounding metrics when generation is introduced.
+
+### Code review instructions
+
+- Review `scripts/playground/verbs/lib/evaluation.js` for metric definitions and validation behavior.
+- Review `scripts/playground/verbs/evaluation.js` for generation attribution, mode parsing, report persistence, and assertions.
+- Review `scripts/playground/fixtures/evaluation.json` to confirm every relevance key refers to a stable unit in the sample trace.
+- Run `scripts/run-evaluation-smoke.sh`; the final result must report `status: pass` and list all five verifier checks.
+- Run the other three smoke scripts to ensure jsverb command registration and earlier pipeline behavior remain intact.
+
+### Technical details
+
+Evaluation flow:
+
+```text
+versioned judgments + active generation
+                 │
+                 ├─ query lexical ─────┐
+                 ├─ query semantic ────┤
+                 ├─ query native RRF ──┼─ score unit keys at K
+                 └─ query unit RRF ────┘          │
+                                                   ▼
+                            fingerprinted report + automated assertions
+```
+
+Validation commands:
+
+```bash
+./scripts/run-evaluation-smoke.sh
+./scripts/run-playground-smoke.sh
+./scripts/run-vector-playground-smoke.sh
+./scripts/run-generation-lifecycle-smoke.sh
+```
