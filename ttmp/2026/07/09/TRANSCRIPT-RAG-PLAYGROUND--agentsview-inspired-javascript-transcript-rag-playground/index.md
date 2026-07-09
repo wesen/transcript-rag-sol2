@@ -10,28 +10,50 @@ Topics:
 DocType: index
 Intent: long-term
 Owners: []
-RelatedFiles: []
+RelatedFiles:
+    - Path: docs://2026/07/09/TRANSCRIPT-RAG-PLAYGROUND--agentsview-inspired-javascript-transcript-rag-playground/scripts/playground/verbs/lib/rag.js
+      Note: Fluent pipeline, transcript-unit, chunk, identity, diagnostic, and in-memory search contracts
+    - Path: docs://2026/07/09/TRANSCRIPT-RAG-PLAYGROUND--agentsview-inspired-javascript-transcript-rag-playground/scripts/playground/verbs/lib/bleve-rag.js
+      Note: Persistent Bleve mapping and lexical, semantic, native-RRF, and unit-RRF retrieval
+    - Path: docs://2026/07/09/TRANSCRIPT-RAG-PLAYGROUND--agentsview-inspired-javascript-transcript-rag-playground/scripts/playground/verbs/lib/generations.js
+      Note: Fingerprinted manifests and building, active, and retired generation lifecycle
+    - Path: docs://2026/07/09/TRANSCRIPT-RAG-PLAYGROUND--agentsview-inspired-javascript-transcript-rag-playground/scripts/playground/verbs/lib/evaluation.js
+      Note: Versioned judgments and retrieval metric implementation
 ExternalSources: []
-Summary: ""
-LastUpdated: 2026-07-09T13:58:58.732032046-04:00
-WhatFor: ""
-WhenToUse: ""
+Summary: Working JavaScript-first transcript RAG playground and intern guide derived from AgentsView, composed from go-minitrace, Geppetto, goja-bleve, and xgoja without custom Go.
+LastUpdated: 2026-07-09T21:35:00-04:00
+WhatFor: Understand, run, evaluate, and extend the ticket's transcript unit, chunking, embedding, search, generation, and retrieval-evaluation primitives.
+WhenToUse: Start here when reviewing the ticket, running its smoke suites, adding a retrieval strategy, or deciding which experimental JavaScript contracts are ready to become reusable APIs.
 ---
 
 # AgentsView-inspired JavaScript transcript RAG playground
 
 ## Overview
 
-<!-- Provide a brief overview of the ticket, its goals, and current status -->
+This ticket analyzes AgentsView’s transcript retrieval architecture and turns its useful invariants into an executable JavaScript playground. The implementation loads normalized minitrace turns, creates user and assistant-run units, chunks with stable offsets and citations, indexes lexical and deterministic test vectors in Bleve/FAISS, exposes four retrieval modes, manages immutable active generations, and evaluates results against graded unit judgments.
 
-## Key Links
+The complete baseline runs inside generated xgoja hosts. No custom Go code was needed. The deterministic embedder and tiny judgments are plumbing fixtures, not claims about production semantic quality.
 
-- **Related Files**: See frontmatter RelatedFiles field
-- **External Sources**: See frontmatter ExternalSources field
+## Key links
+
+- [Intern analysis, architecture, API, and implementation guide](./design-doc/01-agentsview-rag-analysis-and-javascript-playground-design.md)
+- [Chronological investigation and implementation diary](./reference/01-investigation-diary.md)
+- [Runnable quickstart and command map](./README.md)
+- [Task status](./tasks.md)
+- [Implementation changelog](./changelog.md)
+- [`scripts/`](./scripts/) — all captured help, fixtures, JavaScript modules, generated-host specs, and smoke scripts
 
 ## Status
 
-Current status: **active**
+Current status: **active**, with all implementation checkpoints complete and final validation/reMarkable delivery in progress.
+
+Implemented checkpoints:
+
+- canonical plans, SHA-256 fingerprints, and structured diagnostics;
+- stable unit/chunk identities, rune/byte offsets, anchors, and strategy contracts;
+- persistent Bleve lexical/semantic search with native chunk RRF and explicit unit RRF;
+- building/active/retired generation manifests with atomic `CURRENT` activation;
+- versioned judgments, precision/recall/hit-rate/MRR/nDCG, JSON reports, and assertions.
 
 ## Topics
 
@@ -50,9 +72,7 @@ See [changelog.md](./changelog.md) for recent changes and decisions.
 
 ## Structure
 
-- design/ - Architecture and design documents
-- reference/ - Prompt packs, API contracts, context summaries
-- playbooks/ - Command sequences and test procedures
-- scripts/ - Temporary code and tooling
-- various/ - Working notes and research
-- archive/ - Deprecated or reference-only artifacts
+- `design-doc/` — architecture, API contracts, decisions, and implementation plan.
+- `reference/` — detailed chronological diary and troubleshooting evidence.
+- `scripts/` — all authored experiments, fixtures, generated-host specifications, and smoke automation.
+- `tasks.md` and `changelog.md` — completion state and checkpoint history.

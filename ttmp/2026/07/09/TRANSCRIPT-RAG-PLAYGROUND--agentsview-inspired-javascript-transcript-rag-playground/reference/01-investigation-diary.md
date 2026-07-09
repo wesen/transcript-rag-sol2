@@ -10,10 +10,18 @@ Topics:
 DocType: reference
 Intent: long-term
 Owners: []
-RelatedFiles: []
+RelatedFiles:
+    - Path: docs://2026/07/09/TRANSCRIPT-RAG-PLAYGROUND--agentsview-inspired-javascript-transcript-rag-playground/scripts/run-playground-smoke.sh
+      Note: Reproduces base pipeline and stable-contract diary checkpoints
+    - Path: docs://2026/07/09/TRANSCRIPT-RAG-PLAYGROUND--agentsview-inspired-javascript-transcript-rag-playground/scripts/run-vector-playground-smoke.sh
+      Note: Reproduces FAISS vector and explicit fusion diary checkpoints
+    - Path: docs://2026/07/09/TRANSCRIPT-RAG-PLAYGROUND--agentsview-inspired-javascript-transcript-rag-playground/scripts/run-generation-lifecycle-smoke.sh
+      Note: Reproduces generation reopen, reuse, activation, and retirement checkpoints
+    - Path: docs://2026/07/09/TRANSCRIPT-RAG-PLAYGROUND--agentsview-inspired-javascript-transcript-rag-playground/scripts/run-evaluation-smoke.sh
+      Note: Reproduces metric, four-mode report, and evaluation assertion checkpoints
 ExternalSources: []
 Summary: Chronological evidence, commands, experiments, failures, and review guidance for the AgentsView-inspired JavaScript transcript RAG playground.
-LastUpdated: 2026-07-09T16:35:00-04:00
+LastUpdated: 2026-07-09T21:35:00-04:00
 WhatFor: Reproduce the research, understand why the design changed, and continue the playground implementation without rediscovering source/API constraints.
 WhenToUse: Read alongside the main design document during review, implementation, or troubleshooting of the ticket experiments.
 ---
@@ -857,3 +865,5 @@ Validation commands:
 ./scripts/run-vector-playground-smoke.sh
 ./scripts/run-generation-lifecycle-smoke.sh
 ```
+
+**Commit (implementation):** `ff9258d` — `Implement transcript retrieval evaluation`

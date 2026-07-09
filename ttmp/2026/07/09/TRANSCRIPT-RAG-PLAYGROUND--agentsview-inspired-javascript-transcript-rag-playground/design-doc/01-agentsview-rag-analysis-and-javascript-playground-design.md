@@ -10,10 +10,18 @@ Topics:
 DocType: design-doc
 Intent: long-term
 Owners: []
-RelatedFiles: []
+RelatedFiles:
+    - Path: docs://2026/07/09/TRANSCRIPT-RAG-PLAYGROUND--agentsview-inspired-javascript-transcript-rag-playground/scripts/playground/verbs/lib/rag.js
+      Note: Concrete implementation of the pipeline, representation, identity, and validation design
+    - Path: docs://2026/07/09/TRANSCRIPT-RAG-PLAYGROUND--agentsview-inspired-javascript-transcript-rag-playground/scripts/playground/verbs/lib/bleve-rag.js
+      Note: Concrete implementation of the Bleve field mapping and four retrieval modes
+    - Path: docs://2026/07/09/TRANSCRIPT-RAG-PLAYGROUND--agentsview-inspired-javascript-transcript-rag-playground/scripts/playground/verbs/lib/generations.js
+      Note: Concrete implementation of the manifest and atomic activation design
+    - Path: docs://2026/07/09/TRANSCRIPT-RAG-PLAYGROUND--agentsview-inspired-javascript-transcript-rag-playground/scripts/playground/verbs/lib/evaluation.js
+      Note: Concrete implementation of the evaluation schemas and metrics
 ExternalSources: []
 Summary: Evidence-based architecture and intern-facing implementation guide for an xgoja transcript RAG playground composed from go-minitrace, Geppetto embeddings, and goja-bleve search.
-LastUpdated: 2026-07-09T16:30:00-04:00
+LastUpdated: 2026-07-09T21:35:00-04:00
 WhatFor: Use this document to build and evaluate a JavaScript-first transcript retrieval playground that adopts the useful invariants of AgentsView without prematurely creating a new Go subsystem.
 WhenToUse: Read before changing transcript chunking, embedding profiles, vector index persistence, hybrid ranking, citation semantics, or the public JavaScript DSL.
 ---
@@ -73,7 +81,21 @@ The first durable playground should therefore have two layers:
 1. **JavaScript experiment layer:** strategies, builders, evaluators, query recipes, and result projection. This layer should be easy to edit and run.
 2. **Native capability layer:** existing xgoja providers for transcript loading, embeddings, and search. Native objects remain opaque Go-owned handles; experiment results remain plain JSON.
 
-Only add a new Go provider after repeated experiments reveal a stable operation that JavaScript cannot implement safely or efficiently. Likely candidates are an atomic generation manager, a high-throughput streaming build loop, and a reusable offset-aware unit reducer. A public DSL should not be frozen in Go before its vocabulary has been exercised in JavaScript.
+Only add a new Go provider after repeated experiments reveal a stable operation that JavaScript cannot implement safely or efficiently. The ticket proved that single-writer atomic generation activation can also remain in JavaScript. Remaining candidates are concurrent writer locking, a high-throughput streaming build loop, and a reusable offset-aware unit reducer. A public DSL should not be frozen in Go before its vocabulary has been exercised in JavaScript.
+
+### 1.1 Implemented ticket baseline
+
+The ticket now contains a working baseline through retrieval evaluation, not only a proposal. Commit `ff9258d` is the implementation checkpoint described here.
+
+| Area | Implemented and tested | Deliberately deferred |
+|---|---|---|
+| Pipeline contracts | Fluent source/document/chunker/embedder/index composition, canonical JSON plans, SHA-256 fingerprints, structured diagnostics | A packaged public module and generated TypeScript declarations |
+| Transcript representation | Minitrace turn loading, per-turn and AgentsView-style assistant-run units, stable unit/chunk keys, content hashes, rune/byte offsets, anchor citations | Adapter-independent stable turn IDs, tool/thinking policies, streaming corpora |
+| Search | Persistent FAISS-backed Bleve mapping; lexical, semantic, native chunk RRF, and explicit unit RRF | Filters, query-string variants, backend portability |
+| Generations | Fingerprinted directories, manifests, idempotent rebuild reuse, building/active/retired transitions, atomic `CURRENT`, reopen and dimension validation | Multi-writer locks, pruning, rollback command, source deletion reconciliation |
+| Evaluation | Versioned graded judgments, precision/recall/hit-rate/MRR/nDCG, four-mode reports, fingerprints, automated assertions | Curated production corpus, experiment matrix, latency and citation-validity metrics |
+
+No custom Go code was added. All authored experiments and smoke scripts remain under this ticket’s `scripts/` directory.
 
 ## 2. Problem statement and scope
 
@@ -81,7 +103,7 @@ Only add a new Go provider after repeated experiments reveal a stable operation 
 
 Create a JavaScript exploration playground in which an engineer can quickly combine transcript sources, document strategies, chunkers, embedding providers, indexes, fusion policies, filters, and evaluators. The playground should make the AgentsView approach easy to reproduce, vary, measure, and inspect.
 
-An experiment should read like this:
+The eventual public fluent API should read like the following target. This sketch is intentionally broader than the ticket baseline; the runnable API is documented in Section 8.
 
 ```javascript
 const pipeline = rag.pipeline("assistant-runs-v1")
@@ -510,16 +532,16 @@ The existing components cover ingestion, embedding, and search, but they do not 
 |---|---|---|
 | Raw transcript conversion | go-minitrace importer | None for supported adapters. |
 | Normalized turn access | minitrace DB/session/query/view | Need a blessed RAG-oriented turn projection. |
-| AgentsView unit reducer | Ticket JavaScript prototype | Missing stable IDs, sidechain/lineage policy, member offsets, tests over real adapters. |
-| Rune chunking | Ticket JavaScript prototype | Missing natural-boundary variants, tokenizer-aware variants, anchor offsets, and fingerprints. |
+| AgentsView unit reducer | Implemented in ticket JavaScript | Stable unit keys, content hashes, member rune/byte offsets, per-turn alternative, and deterministic tests exist. Sidechain/lineage policy and tests over more adapters remain. |
+| Rune chunking | Implemented in ticket JavaScript | Stable chunk keys, rune/byte ranges, overlap, anchor selection, and fingerprints exist. Natural-boundary and tokenizer-aware variants remain. |
 | Embeddings | Geppetto JS API | Help drift; synchronous calls; experiment needs concurrency/batch policy and provider error taxonomy. |
-| Lexical index | goja-bleve | Need transcript field mapping and index manifest conventions. |
+| Lexical index | Implemented goja-bleve adapter | Stored transcript field mapping and manifest conventions exist; exact-term/query-string variants remain. |
 | Vector KNN | goja-bleve + FAISS | Build portability and non-FAISS alternative require decisions. |
-| Hybrid fusion | Bleve RRF/RSF | AgentsView-compatible unit-level fusion needs an explicit adapter or JavaScript merge. |
-| Incremental generations | AgentsView has it; playground does not | Need stable identity, revision stamps, build completion markers, activation, cleanup. |
-| Citations | minitrace has turn indices; prototype has unit ranges | Need member offsets, anchor selection, snippets, and context fetch helper. |
-| Evaluation | local rag-evaluation concepts exist | Need datasets, judgments, metrics, and experiment result schema. |
-| Reproducibility | xgoja spec + profile + script | Need pinned revisions and canonical plan fingerprint. |
+| Hybrid fusion | Implemented in Bleve adapter | Native chunk RRF and explicit pre-fusion unit collapse are separate named modes with component evidence. Filters and larger golden corpora remain. |
+| Incremental generations | Generation lifecycle implemented | Deterministic IDs, manifests, validation, reuse, activation, and retirement exist. Source deletion reconciliation, locks, rollback, and cleanup remain. |
+| Citations | Implemented through chunk results | Member offsets, anchor selection, ordinal ranges, and stored citation fields exist. Context fetch and snippet policy remain. |
+| Evaluation | Implemented baseline | Versioned judgments, five metrics, reports, and assertions exist. Curated datasets, matrices, latency, and citation validity remain. |
+| Reproducibility | Implemented baseline | xgoja specs, captured revisions, canonical plan/corpus/dataset fingerprints, manifests, and smoke scripts exist. Environment capture can be expanded. |
 
 ## 7. Proposed architecture
 
@@ -551,7 +573,7 @@ The JavaScript DSL owns experiment semantics. Native providers own resources, ex
 
 ### 7.2 Package layout
 
-Start in the ticket, then move the stable subset to a dedicated repository or a provider-shipped source set:
+The implemented ticket layout is:
 
 ```text
 scripts/playground/
@@ -559,11 +581,30 @@ scripts/playground/
   xgoja-vectors.yaml
   profiles.yaml
   fixtures/
+    sample.minitrace.json
+    evaluation.json
   verbs/
     playground.js
     vector.js
+    generations.js
+    evaluation.js
+    selftest.js
+    vector_selftest.js
+    evaluation_selftest.js
     lib/
       rag.js
+      bleve-rag.js
+      generations.js
+      evaluation.js
+scripts/run-playground-smoke.sh
+scripts/run-vector-playground-smoke.sh
+scripts/run-generation-lifecycle-smoke.sh
+scripts/run-evaluation-smoke.sh
+```
+
+After the API has been exercised on a larger corpus, move the stable subset to a dedicated repository or provider-shipped source set. A possible decomposed library remains:
+
+```text
 
 future lib/rag/
   pipeline.js          # root builder and compiler
@@ -598,6 +639,8 @@ Do not introduce a second top-level Go module. xgoja generated build workspaces 
 
 ### 7.3 Pipeline contract
 
+The following interface remains the target public contract. The ticket currently implements `source`, `documents`, `chunker`, `embedder`, `index`, `validate`, `plan`, `inspect`, and `build`. Fusion, filters, refresh, evaluation, and `close` live in separate adapters or commands until their vocabulary stabilizes.
+
 ```typescript
 interface PipelineBuilder {
   source(source: TranscriptSource): this;
@@ -621,7 +664,20 @@ interface Pipeline {
 }
 ```
 
-Builder methods should return `this`. Complex nested options may accept configurator callbacks, but every capability should also have an explicit factory so strategies remain reusable:
+The exact ticket builder is:
+
+```javascript
+rag.pipeline()
+  .source(rag.sources.minitraceFile(file))
+  .documents(rag.documents.agentsViewRuns())
+  .chunker(rag.chunkers.runes({ size: 120, overlap: 18 }))
+  .embedder(rag.embedders.hash({ dimensions: 64 }))
+  .index(rag.indexes.memory());
+```
+
+Available alternatives are `rag.documents.turns()` and `rag.chunkers.whole()`. The deterministic hash embedder is for contract tests only; `rag.embedders.geppetto(settings)` wraps the real Geppetto API.
+
+In the future public API, builder methods should return `this`. Complex nested options may accept configurator callbacks, but every capability should also have an explicit factory so strategies remain reusable. The following is a target sketch, not a checked-in factory:
 
 ```javascript
 const runs = rag.documents.assistantRuns()
@@ -632,6 +688,8 @@ const runs = rag.documents.assistantRuns()
 ```
 
 ### 7.4 Stage interfaces
+
+These are conceptual streaming interfaces for the eventual packaged API. The ticket’s materialized equivalents use `load()` for sources and `apply()` for document/chunk strategies.
 
 ```typescript
 interface TranscriptSource {
@@ -669,58 +727,89 @@ The initial JavaScript implementation may return arrays rather than true iterato
 ```typescript
 interface UnitMember {
   ordinal: number;
-  stableId?: string;
   role: "user" | "assistant";
   runeStart: number;
+  runeEnd: number;
   byteStart: number;
+  byteEnd: number;
+  contentHash: string;
 }
 
 interface UnitDocument {
   key: string;
   sessionId: string;
   kind: "user" | "assistant-run" | string;
-  ordinalRange: [number, number];
-  subordinate: boolean;
+  ordinalStart: number;
+  ordinalEnd: number;
   members: UnitMember[];
   content: string;
-  revision: string;
-  metadata: Record<string, Serializable>;
+  runeLength: number;
+  byteLength: number;
+  contentHash: string;
 }
 
 interface Chunk {
   key: string;
   unitKey: string;
+  sessionId: string;
+  kind: string;
   chunkIndex: number;
-  runeRange: [number, number];
+  chunker: string;
+  runeStart: number;
+  runeEnd: number;
+  byteStart: number;
+  byteEnd: number;
+  ordinalStart: number;
+  ordinalEnd: number;
+  memberOrdinals: number[];
+  anchorOrdinal: number;
   content: string;
-  anchorHint?: number;
+  contentHash: string;
+  citation: {
+    sessionId: string;
+    ordinalStart: number;
+    ordinalEnd: number;
+    anchorOrdinal: number;
+  };
 }
 ```
 
-The vector engine document should store `unitKey`, `chunkKey`, session ID, ordinal bounds, subordinate flag, revision, generation, content, and embedding. Fields needed in returned hits must be stored in Bleve mappings.
+The Bleve document stores text, `unitKey`, session ID, kind, ordinal bounds, anchor ordinal, content hash, and embedding; the Bleve document ID is the chunk key. The current identities include ordinal ranges, so they are deterministic for a fixed normalized transcript but do not survive insertion-induced ordinal shifts. A future cross-adapter stable turn ID should replace or supplement that fallback.
 
 ### 7.6 Index manifest
 
-Each persistent index directory should include a JSON manifest written only after a successful build:
+Each persistent generation directory contains a manifest from creation onward. Its status and transition history make interrupted builds visible; only a validated `active` generation may be named by `CURRENT`. The implemented shape is:
 
 ```json
 {
-  "schema": "transcript-rag-index/v1",
-  "state": "active",
-  "fingerprint": "sha256:...",
+  "schema": "transcript-rag-generation/v1",
+  "generationId": "g-ba56c8e79a23cf54-5f7f0e631d9bd4de",
+  "status": "active",
   "createdAt": "2026-07-09T20:00:00Z",
-  "source": { "kind": "minitrace", "corpus": "..." },
-  "documents": { "strategy": "assistant-runs-v1" },
-  "chunker": { "kind": "runes", "size": 8192, "overlap": 1228 },
-  "embedding": { "model": "nomic-embed-text", "dimensions": 768 },
-  "index": { "engine": "bleve", "similarity": "cosine" },
-  "counts": { "units": 44000, "chunks": 51000, "skipped": 3 }
+  "updatedAt": "2026-07-09T20:00:05Z",
+  "plan": { "schema": "transcript-rag-build-plan/v1", "fingerprint": "sha256:..." },
+  "planFingerprint": "sha256:...",
+  "corpusFingerprint": "sha256:...",
+  "index": { "engine": "bleve-scorch-faiss", "path": "index.bleve" },
+  "counts": { "rows": 8, "units": 4, "chunks": 7, "indexedChunks": 7 },
+  "validation": { "expectedChunks": 7, "indexedChunks": 7, "valid": true },
+  "transitions": [
+    { "status": "building", "at": "...", "reason": "generation created" },
+    { "status": "active", "at": "...", "reason": "validated index activated" }
+  ]
 }
 ```
 
-Build into `<fingerprint>.building/`, close and verify the index, write the manifest, then atomically rename to `<fingerprint>/` and update an `active` pointer. Search should reject `.building` directories.
+The directory name combines truncated plan and corpus digests. Build or idempotently resume that immutable directory, verify the document count, mark the manifest active, atomically replace `CURRENT`, then retire the previously active manifest. Search rejects a missing pointer or a pointer to any non-active generation. The current implementation assumes one writer.
 
 ### 7.7 Search flow
+
+The adapter exposes four exact mode names:
+
+- `lexical`: Bleve match query, followed by first-hit-per-unit collapse.
+- `semantic`: FAISS KNN query, followed by first-hit-per-unit collapse.
+- `native-rrf`: Bleve fuses chunk rankings, then JavaScript collapses results to units.
+- `unit-rrf`: JavaScript collapses lexical and semantic legs independently, then applies RRF by unit key.
 
 ```text
 query text
@@ -759,98 +848,115 @@ interface Diagnostic {
 
 Ordinary incomplete plans should produce diagnostics. Unsafe runtime conditions should throw.
 
-## 8. DSL examples
+## 8. Runnable API and command examples
+
+These examples match the checked-in implementation. Run them through the generated hosts or the smoke scripts rather than a generic Node.js process; `minitrace`, `geppetto`, `bleve`, and jsverb sentinels are xgoja-provided capabilities.
 
 ### 8.1 Inspect document boundaries without embeddings
 
 ```javascript
-const snapshot = rag.pipeline("inspect-runs")
+const rag = require("./lib/rag");
+
+const snapshot = rag.pipeline()
   .source(rag.sources.minitraceFile(file))
-  .documents(rag.documents.assistantRuns())
+  .documents(rag.documents.agentsViewRuns())
   .chunker(rag.chunkers.runes({ size: 2500, overlap: 375 }))
   .inspect();
 
-return snapshot.units.map(u => ({
-  key: u.key,
-  range: u.ordinalRange,
-  members: u.members.length,
-  chars: Array.from(u.content).length,
+return snapshot.units.map(unit => ({
+  key: unit.key,
+  ordinalStart: unit.ordinalStart,
+  ordinalEnd: unit.ordinalEnd,
+  members: unit.members.length,
+  runes: unit.runeLength,
+  bytes: unit.byteLength,
 }));
 ```
 
-### 8.2 Compare document strategies
+The equivalent checked-in command is `playground rag inspect <file> --chunk-size 2500 --chunk-overlap 375`.
+
+### 8.2 Compare implemented document strategies
 
 ```javascript
-for (const strategy of [
-  rag.documents.perTurn(),
-  rag.documents.assistantRuns(),
-  rag.documents.slidingTurns({ width: 6, stride: 3 }),
-]) {
-  experiment.run({
-    name: strategy.describe().name,
-    pipeline: basePipeline.documents(strategy),
-    queries: judgments,
-  });
-}
+const strategies = [
+  rag.documents.agentsViewRuns(),
+  rag.documents.turns(),
+];
+
+const snapshots = strategies.map(strategy => rag.pipeline()
+  .source(rag.sources.minitraceFile(file))
+  .documents(strategy)
+  .chunker(rag.chunkers.whole())
+  .inspect());
 ```
 
-### 8.3 Build with Geppetto and Bleve
+To add a new strategy, implement `name`, `describe()`, and `apply(rows)`. The contract self-test injects an alternative strategy object directly, proving the builder is not coupled to the two factories.
 
-```javascript
-const gp = require("geppetto");
-const settings = gp.inferenceProfiles.load(profilePath).resolve(profile);
+### 8.3 Build and activate a persistent generation
 
-const pipeline = rag.pipeline("bleve-runs-v1")
-  .source(rag.sources.minitraceGlob(glob))
-  .documents(rag.documents.assistantRuns())
-  .chunker(rag.chunkers.runes({ size: 8192, overlap: 0.15 }))
-  .embedder(rag.embedders.geppetto(settings))
-  .index(rag.indexes.bleve({ path: indexPath }))
-  .fusion(rag.fusion.rrf({ rankConstant: 60 }))
-  .build();
-
-try {
-  const report = pipeline.refresh();
-  return report;
-} finally {
-  pipeline.close();
-}
+```bash
+scripts/playground/dist/transcript-rag-playground-vectors \
+  playground generations build \
+  scripts/playground/fixtures/sample.minitrace.json \
+  scripts/playground/work/my-generation \
+  --chunk-size 120 \
+  --chunk-overlap 18 \
+  --output json
 ```
 
-### 8.4 Search and fetch context
+The command compiles a `transcript-rag-build-plan/v1`, derives a generation ID from its plan and corpus fingerprints, creates or resumes the Scorch/FAISS index, validates the indexed count, and atomically updates `CURRENT`. The current CLI intentionally uses the deterministic hash embedder so the smoke remains offline; wiring a production Geppetto profile into durable builds is a next experiment, not an implicit default.
 
-```javascript
-const hits = pipeline.search(query, { mode: "hybrid", limit: 10 });
-const best = hits[0];
+### 8.4 Search the active generation
 
-const session = mt.session().File(best.provenance.sourcePath).Open();
-try {
-  const context = session.query(`
-    SELECT turn_index, role, content
-    FROM turns
-    WHERE turn_index BETWEEN ? AND ?
-    ORDER BY turn_index
-  `, Math.max(0, best.anchorOrdinal - 5), best.anchorOrdinal + 5);
-  return { best, context };
-} finally {
-  session.close();
-}
+```bash
+scripts/playground/dist/transcript-rag-playground-vectors \
+  playground generations search \
+  scripts/playground/work/my-generation \
+  "why did the retrieval identity change?" \
+  --mode unit-rrf \
+  --limit 5 \
+  --overfetch 200 \
+  --rank-constant 60 \
+  --output json
 ```
+
+Each hit includes `unitKey`, representative `chunkKey`, citation bounds, fused score, and component ranks/scores. A context-fetch helper is still deferred; use the returned session ID and anchor ordinal in a minitrace query when inspecting source turns.
 
 ### 8.5 Evaluate retrieval independently of generation
 
-```javascript
-const report = rag.evaluation()
-  .queries(judgments)
-  .metrics("recall@5", "mrr@10", "ndcg@10", "citation-validity")
-  .run(pipeline);
+The judgment schema is `transcript-rag-evaluation/v1`:
 
-return {
-  plan: pipeline.inspect(),
-  aggregate: report.aggregate,
-  failures: report.queries.filter(q => q.recallAt5 === 0),
-};
+```json
+{
+  "schema": "transcript-rag-evaluation/v1",
+  "name": "example-v1",
+  "queries": [
+    {
+      "id": "hybrid-rank-fusion",
+      "query": "combine exact and semantic ranks",
+      "relevance": {
+        "unit:v1/assistant-run/session/7-7": 3,
+        "unit:v1/user/session/6-6": 1
+      }
+    }
+  ]
+}
 ```
+
+Run all retrieval modes against the same active generation:
+
+```bash
+scripts/playground/dist/transcript-rag-playground-vectors \
+  playground rag-eval run \
+  scripts/playground/fixtures/evaluation.json \
+  scripts/playground/work/my-generation \
+  --modes lexical,semantic,native-rrf,unit-rrf \
+  --limit 3 \
+  --report-file scripts/playground/work/report.json \
+  --output json
+```
+
+`--report-file` writes the reusable `transcript-rag-evaluation-report/v1` artifact. `--output` is the separate Glazed formatter control. Do not add an application field named `outputFile`: it becomes `--output-file` and collides with the framework’s built-in flag.
 
 ## 9. What should stay in JavaScript and what may need Go
 
@@ -871,7 +977,7 @@ These areas change frequently and benefit from rapid iteration.
 - Streaming millions of turns without materializing all rows in Goja.
 - Stable unit reduction with precise rune/byte member offsets across many adapters.
 - Concurrent batch embedding with bounded queues and cancellation.
-- Atomic generation activation, write locks, and crash recovery.
+- Multi-writer generation locks, stronger crash recovery, and high-volume reconciliation.
 - Durable revision stamps and deletion reconciliation.
 - A backend-neutral unit-level fusion engine if Bleve chunk-level fusion is insufficient.
 
@@ -889,7 +995,7 @@ Status: complete.
 - Run `scripts/run-playground-smoke.sh` for the non-vector composition.
 - Run `scripts/run-vector-playground-smoke.sh` for the FAISS-backed hybrid composition.
 
-Acceptance:
+Completed acceptance:
 
 - xgoja doctor passes both specs.
 - the non-vector smoke reports four units and seven chunks;
@@ -898,7 +1004,9 @@ Acceptance:
 
 ### Phase 1: extract a tested JavaScript RAG library
 
-Create the future `lib/rag/` layout described above.
+Status: baseline complete in the ticket; packaging and advanced strategies deferred.
+
+The ticket now provides a reusable `verbs/lib/rag.js` module.
 
 Implement:
 
@@ -907,11 +1015,13 @@ Implement:
 - stable unit/chunk identity helpers;
 - member byte/rune offsets;
 - AgentsView-compatible anchor selection;
-- per-turn, assistant-run, and sliding-turn strategies;
-- rune-window and paragraph-aware chunkers;
+- per-turn and assistant-run strategies;
+- rune-window and whole-unit chunkers;
 - deterministic unit tests over ticket fixtures.
 
-Acceptance:
+Sliding-turn, paragraph-aware, and token-aware strategies remain future additions.
+
+Completed acceptance:
 
 - every plan is JSON-serializable;
 - invalid cross-stage settings fail before indexing;
@@ -921,6 +1031,8 @@ Acceptance:
 
 ### Phase 2: durable Bleve adapter and manifests
 
+Status: persistent vector adapter and manifest core complete; text-only durability and reconciliation deferred.
+
 Implement:
 
 - a standard stored-field mapping for transcript chunks;
@@ -928,61 +1040,69 @@ Implement:
 - build directories and completion manifests;
 - fingerprint-derived index paths;
 - explicit open/close lifecycle;
-- rebuild and cleanup commands;
-- text-only builds that do not require FAISS.
+- reopen support and deterministic generation reuse;
+- explicit vector-build diagnostics.
 
-Acceptance:
+Cleanup commands and a durable text-only backend remain future work.
+
+Completed acceptance:
 
 - interrupted builds are never opened for search;
 - reopening an active index returns identical results;
-- dimension mismatch is detected before query;
-- deleted source units are absent after reconciliation.
+- dimension mismatch is detected before query.
+
+Remaining acceptance: deleted source units are absent after reconciliation.
 
 ### Phase 3: AgentsView-compatible hybrid and citations
 
+Status: retrieval and citation core complete; context fetching and lineage classification deferred.
+
 Implement two named modes rather than conflating semantics:
 
-- `bleve-native-rrf`: chunk-level RRF inside Bleve, then optional unit collapse.
-- `unit-rrf-v1`: independent lexical/KNN windows, collapse to unit rank, explicit RRF in JavaScript.
+- `native-rrf`: chunk-level RRF inside Bleve, then unit collapse.
+- `unit-rrf`: independent lexical/KNN windows, collapse to unit rank, explicit RRF in JavaScript.
 
 Add:
 
 - anchor selection from member offsets;
-- message-local snippets;
-- context-window fetch helper;
-- optional subordinate classification when minitrace exposes reliable lineage.
+- stored citation ranges and representative chunk evidence.
 
-Acceptance:
+Message-local snippet policy, context-window fetching, and subordinate classification remain future work.
 
-- repeated chunks from one unit do not dominate `unit-rrf-v1`;
+Completed acceptance:
+
+- repeated chunks from one unit do not dominate `unit-rrf`;
 - lexical-only hits survive when no vector chunk exists;
 - every result resolves to an existing session/turn;
 - component ranks explain the fused order.
 
 ### Phase 4: generation lifecycle and incremental refresh
 
+Status: immutable generation activation core complete; source-incremental reconciliation deferred.
+
 Implement:
 
-- unit revision mirror;
-- pending-document selection;
-- content-change re-embedding;
-- stale document deletion;
 - building/active/retired states;
-- permanent versus transient embedding error classification;
-- bounded batch/concurrency settings.
+- deterministic plan/corpus-derived generation IDs;
+- active-generation reuse and idempotent chunk upsert on resume;
+- validated count and dimension checks;
+- atomic `CURRENT` pointer and previous-generation retirement.
 
-Begin in JavaScript plus small writable metadata storage. If profiling or crash-safety tests show the boundary is unsafe, move only this lifecycle manager to a new xgoja Go provider.
+Unit revision mirrors, pending selection, content-change re-embedding, stale deletion, writer locks, provider error classification, and bounded embedding concurrency remain. If profiling or crash-safety tests show the boundary is unsafe, move only the necessary lifecycle operations to a new xgoja Go provider.
 
 ### Phase 5: evaluation workbench
+
+Status: deterministic baseline complete; quality-benchmark and experiment-matrix work deferred.
 
 Implement:
 
 - query/judgment JSON schema;
-- Recall@K, MRR, nDCG, citation validity, duplicate-unit rate, and latency;
-- experiment matrix runner;
-- plan, revision, and environment metadata in results;
-- markdown/JSON comparison reports;
-- regression thresholds.
+- precision@K, recall@K, hit rate@K, MRR, and nDCG@K;
+- dataset, plan, corpus, and generation fingerprints in JSON reports;
+- per-query citations and component evidence;
+- structural and minimum-signal regression assertions.
+
+Citation validity, duplicate-unit rate as a reported metric, latency, environment capture, experiment matrices, Markdown comparisons, paired statistics, and production regression budgets remain future work.
 
 Measure document strategy and retrieval quality before adding answer generation.
 
@@ -991,6 +1111,17 @@ Measure document strategy and retrieval quality before adding answer generation.
 Add a final Geppetto agent stage that receives selected citations. Keep it separate from retrieval metrics and make the prompt/result traceable to exact hit IDs. This phase is optional; a retrieval playground remains useful without it.
 
 ## 11. Testing and validation strategy
+
+The checked-in executable suites are:
+
+```bash
+./scripts/run-playground-smoke.sh
+./scripts/run-vector-playground-smoke.sh
+./scripts/run-generation-lifecycle-smoke.sh
+./scripts/run-evaluation-smoke.sh
+```
+
+Together they prove canonical fingerprints, diagnostics, unit/chunk offsets and citations, pluggable strategies, FAISS vector support, explicit fusion semantics, persistent reopen/reuse/retirement, exact metric contracts, four-mode evaluation, and report assertions. Generated binaries and indexes live under ignored `scripts/playground/dist/` and `scripts/playground/work/` paths.
 
 ### 11.1 Unit tests
 
@@ -1049,7 +1180,7 @@ Do not report one aggregate “RAG latency” because it hides the stage that ne
 - **Decision:** build a reusable JavaScript DSL on existing xgoja providers first.
 - **Rationale:** the ticket proves the full offline path works without custom Go, while document/chunk/fusion vocabulary is still experimental.
 - **Consequences:** iteration is fast and provider responsibilities remain clear; high-throughput incremental lifecycle work may later move to Go.
-- **Status:** proposed
+- **Status:** accepted and validated by the ticket implementation
 
 ### Decision: adopt assistant-run units as the baseline, not the only strategy
 
@@ -1058,7 +1189,7 @@ Do not report one aggregate “RAG latency” because it hides the stage that ne
 - **Decision:** make the AgentsView-inspired user/run reducer the baseline and keep alternatives pluggable.
 - **Rationale:** AgentsView provides both an implementation and strong corpus-scale evidence for this model.
 - **Consequences:** citations require member offsets and anchoring; the active tail changes revision as it grows.
-- **Status:** proposed
+- **Status:** accepted and validated by the ticket implementation
 
 ### Decision: keep transcript storage and search indexes separate
 
@@ -1067,7 +1198,7 @@ Do not report one aggregate “RAG latency” because it hides the stage that ne
 - **Decision:** use minitrace for authoritative normalized rows and a separate fingerprinted search index.
 - **Rationale:** rebuilds and experiments cannot corrupt source transcripts, and each strategy can own its derived index.
 - **Consequences:** manifests and reconciliation are required; source context is fetched after retrieval.
-- **Status:** proposed
+- **Status:** accepted and validated by the ticket implementation
 
 ### Decision: expose both Bleve-native and explicit unit-level fusion
 
@@ -1076,7 +1207,7 @@ Do not report one aggregate “RAG latency” because it hides the stage that ne
 - **Decision:** expose both with explicit semantics and use unit-level RRF for AgentsView-compatible experiments.
 - **Rationale:** native RRF is useful and fast, but chunk-level identity can duplicate long units and hide component ranks.
 - **Consequences:** the DSL and evaluation output must name the fusion mode; tests must prevent accidental equivalence claims.
-- **Status:** proposed
+- **Status:** accepted and validated by the ticket implementation
 
 ### Decision: compiled plans and manifests are serializable data
 
@@ -1085,7 +1216,7 @@ Do not report one aggregate “RAG latency” because it hides the stage that ne
 - **Decision:** callbacks configure builders only; `.plan()` produces canonical JSON; opaque native handles live only at runtime.
 - **Rationale:** this follows the successful researchctl and rag-evaluation-system separation between authoring handles and terminal representation.
 - **Consequences:** every strategy needs a stable `describe()` contract; unsupported anonymous runtime behavior must be rejected.
-- **Status:** proposed
+- **Status:** accepted and validated by the ticket implementation
 
 ### Decision: no backwards-compatibility facade for ticket experiments
 
@@ -1094,9 +1225,21 @@ Do not report one aggregate “RAG latency” because it hides the stage that ne
 - **Decision:** do not add compatibility aliases or adapters. Move consumers with the chosen API.
 - **Rationale:** compatibility code would freeze accidental shapes before the experiment vocabulary is validated.
 - **Consequences:** scripts may be rewritten during Phase 1; changes must be documented in the diary and examples.
-- **Status:** proposed
+- **Status:** accepted for ticket experiments
 
 ## 13. Risks, alternatives, and mitigations
+
+### Ticket baseline boundaries
+
+An intern should treat these as explicit constraints, not hidden bugs:
+
+- The persistent generation commands use the deterministic hash embedder. It validates storage and retrieval mechanics but does not measure semantic model quality.
+- Unit keys are deterministic from session ID, kind, and ordinal range; insertion-induced ordinal shifts can change them.
+- Active-open compatibility checks embedding dimensions. A production adapter should also validate provider/model identity and representation version.
+- The generation store assumes one writer and relies on an unrestricted host `fs` module. A production wrapper needs a lock/lease and an approved root sandbox.
+- There is no source deletion reconciliation, page-oriented streaming, retention/pruning command, or rollback command.
+- FAISS and CGO are required for the persistent vector host used here.
+- The evaluation fixture is not a benchmark and does not yet record latency or citation-validity metrics.
 
 ### FAISS portability
 
@@ -1164,7 +1307,9 @@ Mitigations:
 - add redaction and corpus-scope policies before production indexing;
 - never print API keys or full sensitive chunks in logs.
 
-## 14. Open questions
+## 14. Open questions and current answers
+
+The ticket answered the architecture questions about composition, identity shape, fusion semantics, single-writer activation, and evaluation plumbing. The following product and scale questions remain:
 
 1. Which repository should own the stable JavaScript `rag` library: go-minitrace, goja-bleve, a new xgoja provider-shipped source package, or a dedicated playground repository?
 2. Should minitrace expose a blessed `RAGTurnRows` recipe with stable IDs and lineage, or should the DSL query normalized tables directly?
@@ -1174,8 +1319,8 @@ Mitigations:
 6. Is FAISS-backed Bleve acceptable for distribution, or is a pure-Go/sqlite-vec backend required?
 7. Which local embedding profile should be the default for repeatable evaluation?
 8. Does subordinate/sidechain lineage exist uniformly enough in minitrace to reproduce AgentsView ranking, or should it remain an optional classifier?
-9. What corpus and judgments will define “better” chunking for the first evaluation milestone?
-10. When does the measured corpus size justify moving generation management from JavaScript to Go?
+9. The two-query `transcript-rag-playground-smoke-v1` dataset proves plumbing only. What curated corpus, query families, negative cases, and adjudication process will define “better” chunking for the first quality milestone?
+10. Single-writer generation management works in JavaScript. What measured build volume, memory pressure, concurrency requirement, or crash-recovery failure should trigger moving a specific lifecycle operation to Go?
 
 ## 15. Reference map
 
@@ -1237,7 +1382,23 @@ Mitigations:
 - `scripts/playground/xgoja.yaml` — combined text/non-vector runtime.
 - `scripts/playground/xgoja-vectors.yaml` — combined FAISS vector runtime.
 - `scripts/playground/verbs/lib/rag.js` — JavaScript pipeline prototype.
+- `scripts/playground/verbs/lib/bleve-rag.js` — persistent Bleve mapping, four retrieval modes, unit collapse, and explicit RRF.
+- `scripts/playground/verbs/lib/generations.js` — generation IDs, manifests, transitions, activation, and reopen.
+- `scripts/playground/verbs/lib/evaluation.js` — judgment validation and retrieval metrics.
 - `scripts/playground/verbs/playground.js` — document/chunk/search jsverbs.
 - `scripts/playground/verbs/vector.js` — Bleve hybrid vector jsverb.
+- `scripts/playground/verbs/generations.js` — build/search/status/lifecycle jsverbs.
+- `scripts/playground/verbs/evaluation.js` — evaluation/report jsverbs.
+- `scripts/playground/fixtures/evaluation.json` — smoke-only graded unit judgments.
 - `scripts/run-playground-smoke.sh` — non-network composition smoke.
 - `scripts/run-vector-playground-smoke.sh` — FAISS-backed hybrid smoke.
+- `scripts/run-generation-lifecycle-smoke.sh` — reopen, reuse, activation, and retirement smoke.
+- `scripts/run-evaluation-smoke.sh` — metric, four-mode report, and assertion smoke.
+
+Implemented schema names:
+
+- `transcript-rag-plan/v1` — canonical transcript pipeline plan.
+- `transcript-rag-build-plan/v1` — transcript plan plus embedder and persistent index specification.
+- `transcript-rag-generation/v1` — durable lifecycle manifest.
+- `transcript-rag-evaluation/v1` — query and graded unit judgments.
+- `transcript-rag-evaluation-report/v1` — attributable per-mode experiment results.
