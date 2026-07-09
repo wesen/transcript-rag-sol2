@@ -13,6 +13,9 @@ function inspect(file, chunkSize, chunkOverlap) {
     .inspect();
   return {
     source: snapshot.source,
+    plan: snapshot.plan,
+    diagnostics: snapshot.diagnostics,
+    corpusFingerprint: snapshot.corpusFingerprint,
     documentStrategy: snapshot.documentStrategy,
     chunker: snapshot.chunker,
     rowCount: snapshot.rowCount,
@@ -24,7 +27,9 @@ function inspect(file, chunkSize, chunkOverlap) {
       ordinalStart: unit.ordinalStart,
       ordinalEnd: unit.ordinalEnd,
       members: unit.members,
-      characters: unit.content.length,
+      runes: unit.runeLength,
+      bytes: unit.byteLength,
+      contentHash: unit.contentHash,
     })),
   };
 }

@@ -32,3 +32,5 @@ xgoja build \
   --profile-registries "${playground_dir}/profiles.yaml" \
   --profile local-embedding-shape \
   --output json
+
+"${binary}" playground rag-tests contract-tests --output json

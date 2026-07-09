@@ -445,3 +445,102 @@ remarquee upload bundle --dry-run ...
 remarquee upload bundle ...
 remarquee cloud ls /ai/2026/07/09/TRANSCRIPT-RAG-PLAYGROUND --long --non-interactive
 ```
+
+## Step 6: Implement stable pipeline and transcript contracts
+
+After the user asked to proceed task by task, I converted the design phases into seven stable-ID docmgr tasks. I first reran both baseline smokes and committed the research, captured help, design guide, diary, and prototype as commit `94ab10c` (`Document transcript RAG design and prototype`). Generated xgoja binaries are excluded by the playground-local `.gitignore`.
+
+I then replaced the proof-of-concept identifiers and loose component checks with explicit v1 contracts. This step stays entirely in JavaScript: no custom Go package or compatibility layer was added.
+
+### Prompt Context
+
+**User prompt (verbatim):**
+
+> Implement, task by task, keep a detailed diary as you work, commit at appropriate intervals.
+
+**Assistant interpretation:** Implement the proposed system in independently testable ticket tasks, preserve a chronological engineering record, and make focused Git checkpoints after passing relevant validation.
+
+**Inferred user intent:** Turn the research artifact into a usable exploration framework without losing the evidence and rationale that led to its design.
+
+### What I did
+
+- Added a canonical JSON encoder and a dependency-free SHA-256 implementation.
+- Added stable plan and corpus fingerprints with explicit `transcript-rag-plan/v1` schema metadata.
+- Added `pipeline().validate()` structured diagnostics and `PipelineValidationError` failures for compile-time misuse.
+- Replaced delimiter-sensitive keys with URL-escaped, versioned unit and chunk keys.
+- Added per-unit and per-member content hashes, rune offsets, and UTF-8 byte offsets.
+- Added chunk member intersections, center-selected anchor ordinals, and normalized citation objects.
+- Added an individual-turn document strategy and whole-unit chunker beside the AgentsView-run and overlapping-rune strategies.
+- Added a row-backed source adapter so algorithms can be tested without a database.
+- Added `rag-tests contract-tests`, a deterministic self-test verb with seven checks.
+- Extended the ordinary smoke to execute the contract suite and reran the FAISS/Bleve smoke as a regression test.
+
+### Why
+
+- Plan fingerprints make two experiment results comparable only when their algorithmic inputs actually match.
+- Stable identity must be independent of mutable content; content hashes separately reveal changed documents.
+- Rune offsets match the chunker’s unit of measurement, while byte offsets make citations useful to tools that address UTF-8 source files.
+- Strategy objects make chunking and document grouping interchangeable without embedding callbacks or runtime handles in persisted plans.
+- Structured diagnostics are easier for an intern and future CLI/UI layers to render than arbitrary thrown strings.
+
+### What worked
+
+- `sha256("abc")` matched the standard vector `ba7816bf...15ad`.
+- Canonical fingerprints were identical for objects with different key insertion order.
+- An empty search pipeline returned exactly five missing-component diagnostics.
+- A Unicode fixture proved rune and byte offsets differ and both terminate at the correct source boundary.
+- Assistant members separated by a tool row stayed in one AgentsView-style run, while the tool payload was not indexed.
+- Every chunk anchor belonged to the chunk’s intersecting members.
+- Changing to individual turns plus whole-unit chunks changed the plan fingerprint and produced one chunk per unit.
+- `run-playground-smoke.sh` and `run-vector-playground-smoke.sh` both passed after the identity migration.
+
+### What didn't work
+
+- No implementation failure occurred in this step. The first version of the new contract suite passed in the generated xgoja runtime.
+
+### What I learned
+
+- Pure JavaScript is sufficient for deterministic identity and plan hashing; this concern does not justify a Go provider.
+- Stable document keys and content hashes answer different questions and both are required: “is this the same logical unit?” versus “does it still contain the same text?”
+- Offset correctness needs a non-ASCII fixture. ASCII-only tests would have hidden byte/rune confusion.
+
+### What was tricky to build
+
+- JavaScript string indices count UTF-16 code units, not Unicode code points or UTF-8 bytes. The implementation iterates code points with `Array.from` and builds an explicit rune-to-byte prefix table for each unit.
+- A chunk can cross the blank-line separator between members. Citation membership therefore uses interval intersection, and the anchor is selected by distance between the chunk center and each intersecting member center.
+- A plan fingerprint must exclude instance-specific source paths while retaining the source schema. The plan records `minitrace-file` plus `turns-v1`; the runtime snapshot separately reports the concrete file path.
+
+### What warrants a second pair of eyes
+
+- Confirm that assistant messages separated by tool records should remain in the same logical run for every importer.
+- Confirm that URL-escaped session IDs and ordinal ranges are the desired permanent v1 key scheme before indexing a large corpus.
+- Review whether the pure-JavaScript SHA-256 should eventually be replaced by a standard core module once every generated host guarantees one.
+
+### What should be done in the future
+
+- Add source adapters for multiple sessions and query-selected subsets.
+- Add sentence/token-aware chunkers using the same offset contract.
+- Carry citation metadata through the Bleve document mapping and normalized search results.
+
+### Code review instructions
+
+- Review `scripts/playground/verbs/lib/rag.js`, especially `createUnit`, `chunkFromRange`, `diagnose`, and `makePlan`.
+- Review `scripts/playground/verbs/selftest.js` for the executable contract examples.
+- Run `scripts/run-playground-smoke.sh`; the final command must report seven passing checks.
+- Run `scripts/run-vector-playground-smoke.sh`; it must still report `vectorSupport: true` and seven indexed chunks.
+
+### Technical details
+
+Validation commands:
+
+```bash
+./ttmp/2026/07/09/TRANSCRIPT-RAG-PLAYGROUND--agentsview-inspired-javascript-transcript-rag-playground/scripts/run-playground-smoke.sh
+./ttmp/2026/07/09/TRANSCRIPT-RAG-PLAYGROUND--agentsview-inspired-javascript-transcript-rag-playground/scripts/run-vector-playground-smoke.sh
+```
+
+Representative stable identities:
+
+```text
+unit:v1/assistant-run/transcript-rag-playground-sample/2-5
+unit:v1/assistant-run/transcript-rag-playground-sample/2-5/chunk/1
+```
