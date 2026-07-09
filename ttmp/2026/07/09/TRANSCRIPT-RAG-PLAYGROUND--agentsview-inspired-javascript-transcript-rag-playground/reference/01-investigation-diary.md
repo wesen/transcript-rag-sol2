@@ -643,3 +643,100 @@ semantic chunk ranking ─ collapse by unit ──┘
 ```
 
 The final smoke used rank constant 60, requested overfetch 20, bounded it to the seven indexed chunks, and returned three units.
+
+**Commit (implementation):** `6f4750c` — `Implement explicit Bleve retrieval fusion`
+
+## Step 8: Implement persistent manifests and generation activation
+
+I implemented an AgentsView-style generation store around the reusable Bleve adapter. A generation is addressed by the first 16 hexadecimal characters of both its build-plan fingerprint and corpus fingerprint. Its manifest records the complete plan, counts, validation, and transition history; the `CURRENT` file is the single reader-visible activation pointer.
+
+### Prompt Context
+
+**User prompt (verbatim):** (see Step 6)
+
+**Assistant interpretation:** Implement the next ticket task as an isolated lifecycle layer, prove reopen/reuse/retirement behavior across CLI processes, and retain the no-custom-Go constraint.
+
+**Inferred user intent:** Make experiments durable and reproducible so an intern can compare chunking/retrieval variants without overwriting the last known-good index.
+
+### What I did
+
+- Enabled xgoja’s existing guarded host filesystem module with `config.allow: true` and the core `path` module in both generated host specs.
+- Added `scripts/playground/verbs/lib/generations.js`.
+- Added `transcript-rag-generation/v1` manifests with plan/corpus fingerprints, expected and indexed counts, validation, failure metadata, and transition history.
+- Added atomic write-then-rename for manifests and the `CURRENT` pointer.
+- Added deterministic generation IDs, idempotent active-generation reuse, and idempotent chunk upserts for interrupted `building`/`failed` generations.
+- Split the Bleve adapter into `create`, `open`, and `indexChunks`, allowing an index to be reopened by another command process.
+- Added dimension checks before opening an active generation.
+- Added activation ordering: validate new index, mark it active, atomically switch `CURRENT`, then retire the previous generation.
+- Added `generations build`, `search`, `status`, `verify-reuse`, and `verify-lifecycle` verbs.
+- Added `run-generation-lifecycle-smoke.sh`, which creates all generated state under ignored `scripts/playground/work/` and removes it on exit.
+- Avoided environment-variable reads; every path and algorithm setting is passed through jsverb fields or fixed test configuration.
+
+### Why
+
+- An index must never become reader-visible before its document count and fingerprint metadata validate.
+- Immutable generation directories make rollback and A/B comparison possible without mutating the active index in place.
+- A tiny atomic pointer gives readers a simple consistency model.
+- Reusing an identical plan/corpus avoids unnecessary embedding work, while a changed chunk plan necessarily creates a different generation.
+
+### What worked
+
+- Generation A built seven chunks, validated seven indexed documents, transitioned `building -> active`, and was searchable from a subsequent CLI process.
+- Rebuilding the identical plan/corpus returned `reused: true`, retained the same generation ID, and did not append a transition or reindex.
+- Changing the chunk window from 120/18 to 90/12 produced a new plan fingerprint and an eight-chunk generation B.
+- `CURRENT` switched to B and A transitioned to `retired` with the superseding generation ID in its reason.
+- `verify-lifecycle` proved there were exactly two generations, one active, one retired, `CURRENT` named the active one, and both had equal expected/indexed counts.
+- Manifests contain relative `index.bleve` paths rather than persisting the generation root, so the store can be moved as a directory.
+
+### What didn't work
+
+- No runtime or assertion failure occurred in this step. Both the initial lifecycle smoke and the strengthened reuse smoke passed.
+
+### What I learned
+
+- The existing xgoja host provider supplies all filesystem primitives needed for this lifecycle; custom Go still is not justified.
+- Reopen is a stronger integration test than searching immediately after build because it verifies stored mapping and disk state, not only an in-memory wrapper.
+- A deterministic generation ID makes exact rebuild reuse simple and makes hash collision/mismatch checks explicit.
+
+### What was tricky to build
+
+- Activation has three writes. The chosen ordering keeps readers on the old `CURRENT` until the new manifest is validated and marked active; retirement happens after the pointer switch so a crash cannot leave readers pointing at a retired generation.
+- Resume must not duplicate logical documents. Stable chunk keys make batch indexing an idempotent upsert.
+- Persisting an absolute root inside each manifest would break moved stores. Root is now supplied operationally and only relative index paths are persisted.
+
+### What warrants a second pair of eyes
+
+- The current implementation assumes one generation writer at a time; concurrent builders need an explicit lock/lease protocol.
+- A corrupt partially written Scorch directory is marked failed but not deleted automatically. Review whether an operator command should quarantine it.
+- Review whether the 16+16 hexadecimal generation ID is sufficiently collision-resistant for the expected number of experiments.
+
+### What should be done in the future
+
+- Add an explicit rollback command that atomically reactivates a validated retired generation.
+- Add retention/pruning policy as an operator action, never as an implicit build side effect.
+- Add progress checkpoints for very large embedding batches; current resume upserts the full deterministic chunk set.
+
+### Code review instructions
+
+- Review `scripts/playground/verbs/lib/generations.js` for write ordering and failure transitions.
+- Review the `create/open/indexChunks` split in `scripts/playground/verbs/lib/bleve-rag.js`.
+- Review `scripts/playground/verbs/generations.js` for the CLI-to-library boundary.
+- Run `scripts/run-generation-lifecycle-smoke.sh` and verify both final checks report `status: pass`.
+
+### Technical details
+
+Store layout:
+
+```text
+<root>/
+├── CURRENT
+└── generations/
+    ├── g-<plan>-<corpus>/
+    │   ├── manifest.json
+    │   └── index.bleve/
+    └── g-<other-plan>-<corpus>/
+        ├── manifest.json
+        └── index.bleve/
+```
+
+The generated host’s `fs` capability is not path-sandboxed. The playground confines its own smoke paths by convention to the ignored ticket `work/` directory; a production wrapper should enforce an approved generation root.

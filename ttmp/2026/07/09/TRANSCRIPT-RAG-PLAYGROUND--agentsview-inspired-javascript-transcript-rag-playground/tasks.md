@@ -6,6 +6,6 @@
 - [x] Implement canonical pipeline plans, stable fingerprints, structured diagnostics, and configuration validation <!-- t:siqb -->
 - [x] Implement stable transcript unit/chunk identities, rune and byte offsets, anchors, and pluggable unit/chunk strategies <!-- t:6zs4 -->
 - [x] Implement reusable Bleve indexing and search adapters with lexical, semantic, hybrid, and explicit unit-level fusion <!-- t:zvo5 -->
-- [ ] Implement persistent manifests and an AgentsView-style building/active/retired generation lifecycle <!-- t:1fmz -->
+- [x] Implement persistent manifests and an AgentsView-style building/active/retired generation lifecycle <!-- t:1fmz -->
 - [ ] Implement retrieval evaluation fixtures, metrics, experiment reports, and automated assertions <!-- t:tc3l -->
 - [ ] Complete intern documentation, diary, file relations, changelog, docmgr validation, and reMarkable delivery <!-- t:xmx1 -->

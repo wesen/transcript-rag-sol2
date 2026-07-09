@@ -108,11 +108,10 @@ function fuseUnitRrf(lexicalHits, semanticHits, options) {
     .map((hit, index) => ({ ...hit, rank: index + 1 }));
 }
 
-function create(options) {
+function validateOptions(options) {
   if (!bleve.vectorSupport) {
     throw new Error("Bleve transcript index requires an xgoja binary built with the vectors tag and FAISS");
   }
-  const chunks = options?.chunks || [];
   const embedder = options?.embedder;
   if (!embedder || typeof embedder.embed !== "function" || typeof embedder.embedBatch !== "function") {
     throw new Error("Bleve transcript index requires an embedder with embed() and embedBatch()");
@@ -121,24 +120,11 @@ function create(options) {
   const dimensions = positiveInteger(model.dimensions, "embedding dimensions");
   const path = String(options?.path || "");
   if (!path) throw new Error("Bleve transcript index requires an explicit persistent index path");
-  const index = bleve.create(path).mapping(makeMapping(dimensions)).build();
-  const vectors = embedder.embedBatch(chunks.map(chunk => chunk.content));
-  const batch = index.newBatch();
-  chunks.forEach((chunk, offset) => {
-    batch.index(chunk.key, {
-      text: chunk.content,
-      unitKey: chunk.unitKey,
-      sessionId: chunk.sessionId,
-      kind: chunk.kind,
-      ordinalStart: String(chunk.ordinalStart),
-      ordinalEnd: String(chunk.ordinalEnd),
-      anchorOrdinal: String(chunk.anchorOrdinal),
-      contentHash: chunk.contentHash,
-      embedding: vectors[offset],
-    });
-  });
-  batch.execute();
+  return { embedder, dimensions, path };
+}
 
+function wrap(index, options) {
+  const { embedder, dimensions, path } = options;
   const execute = request => index.search(request).hits.map((hit, offset) => normalizeHit(hit, offset + 1));
   const lexical = (query, window) => execute(bleve.search()
     .query(bleve.match(query).field("text"))
@@ -171,12 +157,32 @@ function create(options) {
       metric: "cosine",
       indexedChunks: index.docCount(),
     }),
+    indexChunks(chunks) {
+      const vectors = embedder.embedBatch(chunks.map(chunk => chunk.content));
+      const batch = index.newBatch();
+      chunks.forEach((chunk, offset) => {
+        batch.index(chunk.key, {
+          text: chunk.content,
+          unitKey: chunk.unitKey,
+          sessionId: chunk.sessionId,
+          kind: chunk.kind,
+          ordinalStart: String(chunk.ordinalStart),
+          ordinalEnd: String(chunk.ordinalEnd),
+          anchorOrdinal: String(chunk.anchorOrdinal),
+          contentHash: chunk.contentHash,
+          embedding: vectors[offset],
+        });
+      });
+      batch.execute();
+      return { submitted: chunks.length, indexedChunks: index.docCount() };
+    },
     search(query, searchOptions) {
       const mode = String(searchOptions?.mode || "unit-rrf");
       const limit = positiveInteger(searchOptions?.limit || 5, "search limit");
       const rankConstant = positiveInteger(searchOptions?.rankConstant || 60, "RRF rank constant");
       const requestedWindow = positiveInteger(searchOptions?.overfetch || Math.max(limit * 4, 200), "overfetch window");
-      const window = Math.min(Math.max(limit, requestedWindow), chunks.length);
+      const documentCount = index.docCount();
+      const window = Math.min(Math.max(limit, requestedWindow), documentCount);
       if (window === 0) return { mode, limit, overfetch: 0, rankConstant, hits: [] };
 
       if (mode === "lexical") {
@@ -193,7 +199,7 @@ function create(options) {
       }
       if (mode === "semantic") {
         const semanticHits = semantic(query, window);
-        if (chunks.length > 0 && semanticHits.length === 0) {
+        if (documentCount > 0 && semanticHits.length === 0) {
           throw new Error("vector search returned no candidates; verify that the index uses persistent Scorch storage");
         }
         return {
@@ -223,7 +229,7 @@ function create(options) {
       if (mode !== "unit-rrf") throw new Error(`unknown search mode ${mode}`);
       const lexicalHits = lexical(query, window);
       const semanticHits = semantic(query, window);
-      if (chunks.length > 0 && semanticHits.length === 0) {
+      if (documentCount > 0 && semanticHits.length === 0) {
         throw new Error("vector search returned no candidates; verify that the index uses persistent Scorch storage");
       }
       return {
@@ -239,4 +245,16 @@ function create(options) {
   };
 }
 
-module.exports = { collapseByUnit, create, fuseUnitRrf, normalizeHit };
+function create(options) {
+  const validated = validateOptions(options);
+  const adapter = wrap(bleve.create(validated.path).mapping(makeMapping(validated.dimensions)).build(), validated);
+  if (options?.chunks) adapter.indexChunks(options.chunks);
+  return adapter;
+}
+
+function open(options) {
+  const validated = validateOptions(options);
+  return wrap(bleve.open(validated.path).build(), validated);
+}
+
+module.exports = { collapseByUnit, create, fuseUnitRrf, normalizeHit, open };
