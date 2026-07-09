@@ -1,0 +1,92 @@
+
+  # pinocchio - pinocchio is a tool to run LLM applications                   
+                                                                              
+  Run pinocchio help --ui to open the interactive help TUI.                   
+                                                                              
+  ## General topics                                                           
+                                                                              
+  Run pinocchio help <topic> to view a topic's page.                          
+                                                                              
+  • geppetto-docs-index - Geppetto documentation index                        
+  • profiles - Engine Profiles in Geppetto                                    
+  • geppetto-events-streaming-watermill - Events, Streaming, and Watermill in 
+  Geppetto                                                                    
+  • runner - Opinionated Runner API                                           
+  • geppetto-js-api-reference - Geppetto JavaScript API Reference             
+  • geppetto-js-api-user-guide - Geppetto JavaScript API User Guide           
+  • chatbuilder-guide - Pinocchio ChatBuilder Guide                           
+  • chatapp-protobuf-plugins - Chatapp Protobuf Schemas and Shared Plugins    
+  • profile-resolution-runtime-switching - Pinocchio Profile Resolution       
+  • tui-integration-playbook - Pinocchio TUI Integration Playbook (Debugging +
+  Ops)                                                                        
+  • runtime-symbol-migration-playbook - Pinocchio Runtime Symbol Migration    
+  Playbook                                                                    
+  • webchat-debugging-and-ops - Webchat Debugging and Operations              
+  • webchat-frontend-architecture - Webchat Frontend Architecture             
+  • webchat-frontend-integration - Webchat Frontend Integration               
+  • webchat-runtime-truth-migration-playbook - Webchat Runtime Truth Migration
+  Playbook                                                                    
+  • catter - Using catter to gather source code for LLMs                      
+  • temporizer - Temporizer - Creating temporary files                        
+  • md-extract - MD-Extract - Extract content from markdown files             
+  • autosave - Autosaving Conversations in Pinocchio                          
+  • token-count-modes - Token Count Modes                                     
+  • rpc-jsonl-output - Protobuf JSONL RPC Output                              
+                                                                              
+  ## Tutorials                                                                
+                                                                              
+  Run pinocchio help <tutorial> to view a tutorial in full.                   
+                                                                              
+  • geppetto-playbook-add-tool - Add a New Tool                               
+  • geppetto-playbook-add-event-handler - Add a New Event Handler             
+  • geppetto-playbook-progressive-structured-data - Progressive Structured    
+  Data Extraction                                                             
+  • migrate-to-session-api - Migration playbook: move to                      
+  Session/EngineBuilder/ExecutionHandle                                       
+  • migrate-legacy-profiles-to-registry - Migration playbook: legacy profiles.
+  yaml to runtime registry YAML                                               
+  • operate-sqlite-profile-registry - Operate SQLite-backed profile registry  
+  • wire-provider-credentials-js-go-runner - Wire provider credentials for JS 
+  and go runner                                                               
+  • bootstrap-binary-step-settings-defaults-config-registries-profile -       
+  Bootstrap binary StepSettings from defaults, config, registries, and profile
+  • geppetto-embeddings-package - Understanding and Using the Embeddings      
+  Package                                                                     
+  • geppetto-inference-engines - Understanding and Using the Geppetto         
+  Inference Engine Architecture (Turn-based)                                  
+  • geppetto-tools - Tools in Geppetto (Turn-based)                           
+  • geppetto-turns - Turns and Blocks in Geppetto                             
+  • geppetto-middlewares - Middlewares in Geppetto (Turn-based)               
+  • geppetto-sessions - Session Management in Geppetto                        
+  • geppetto-structured-sinks - Structured Sinks and the FilteringSink        
+  • geppetto-linting - Linting in Geppetto (go/analysis and custom vettools)  
+  • geppetto-streaming-inference-tools - Build a Streaming Inference Command  
+  with Tool Calling                                                           
+  • geppetto-tutorial-event-routing-logging - Event Routing and Structured    
+  Logging                                                                     
+  • geppetto-tutorial-embeddings-workflows - Embeddings Workflows             
+  • geppetto-tutorial-structured-data-extraction - Structured Data Extraction 
+  from Streaming Output                                                       
+  • geppetto-js-api-getting-started - Getting Started with the Geppetto       
+  JavaScript API                                                              
+  • geppetto-migrate-sections-values - Migrate to Geppetto Sections and Values
+  (No Compatibility Layer)                                                    
+  • geppetto-scoped-tool-databases - Using Scoped Tool Databases              
+  • geppetto-build-scopedjs-eval-tools - Build Scoped JavaScript Eval Tools   
+  • build-streaming-tool-loop-agent-glazed-flags - Build a Streaming Tool-Loop
+  Agent with Glazed Flags                                                     
+  • geppetto-cli-bootstrap-profile-migration - CLI Command Migration Guide    
+  (Glazed + Bootstrap + Profiles)                                             
+  • building-middleware-with-renderer - Building a Middleware with a Renderer 
+  and Wiring It into a Timeline-Driven App                                    
+  • webchat-getting-started - Webchat Getting Started                         
+  • tui-integration-guide - Pinocchio TUI Integration Guide (Tool-Loop / Agent
+  Mode)                                                                       
+  • cli-profile-bootstrap-migration - Pinocchio Companion: Migrating CLI Verbs
+  to the Geppetto Bootstrap Path                                              
+  • config-migration-guide - Migrating Legacy Pinocchio Config to Unified     
+  Profile Documents                                                           
+  • building-sessionstream-react-chat-apps - Building a React + Go LLM Chat   
+  App on Sessionstream and Pinocchio                                          
+  • js-runner-scripts - Run JavaScript Runner Scripts                         
+

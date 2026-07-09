@@ -1,0 +1,46 @@
+
+  # xgoja - Build custom goja binaries from declarative module specs          
+                                                                              
+  xgoja builds custom goja-powered binaries by generating a Go program that   
+  imports selected module provider packages and compiling it with the normal  
+  Go toolchain.                                                               
+                                                                              
+  Native xgoja/v2 specs are compiled into provider, workspace, source,        
+  command, and artifact plans before code generation.                         
+                                                                              
+  Run xgoja help --ui to open the interactive help TUI.                       
+                                                                              
+  ## General topics                                                           
+                                                                              
+  Run xgoja help <topic> to view a topic's page.                              
+                                                                              
+  • user-guide - xgoja user guide and v2 spec reference                       
+  • migrating-runtime-context-api - Migrating runtime context APIs            
+  • migrating-xgoja-provider-engine-api - Migrating xgoja provider and engine 
+  APIs                                                                        
+  • provider-runtime-config-and-host-services - Provider runtime config and   
+  host-service contributions                                                  
+  • xgoja-v2-reference - xgoja/v2 configuration reference                     
+  • go-planned-auth-api - Go planned auth API                                 
+  • express-auth-host-integration-guide - Express auth host integration guide 
+  • hostauth-config-reference - hostauth configuration reference              
+  • auth-stores-reference - Auth stores and persistence reference             
+  • http-serve-command-reference - HTTP serve command reference               
+  • buildspec-reference - xgoja legacy buildspec migration note               
+                                                                              
+  ## Applications                                                             
+                                                                              
+  Run xgoja help <application> to view an application in full.                
+                                                                              
+  • overview - xgoja overview                                                 
+  • auth-host-production-runbook - Auth host production runbook               
+  • generated-auth-javascript-apis - Generated auth JavaScript APIs           
+                                                                              
+  ## Tutorials                                                                
+                                                                              
+  Run xgoja help <tutorial> to view a tutorial in full.                       
+                                                                              
+  • tutorial-protobuf-builder-provider - Tutorial: Protobuf builder provider  
+  modules                                                                     
+  • migrating-to-xgoja-v2 - Migrating to xgoja/v2                             
+

@@ -1,0 +1,573 @@
+
+  # Node.js Primitives in go-go-goja:                                         
+                                                                              
+  Reference for the built-in Node.js-style primitives exposed to JavaScript   
+  runtimes.                                                                   
+                                                                              
+  go-go-goja provides a practical subset of Node.js-style primitives so       
+  JavaScript scripts can do useful work without writing a custom Go adapter   
+  for every task. These primitives cover file I/O, path handling, operating-  
+  system information, hashing/randomness, timing, and selected goja_nodejs    
+  built-ins such as Buffer, URL, and util.                                    
+                                                                              
+  The goal is not to clone Node.js completely. The goal is to provide the     
+  primitives most scripts need while keeping host exposure explicit. For      
+  example, Buffer and URL are safe globals, but both the process module and   
+  the global process object are opt-in because process.env exposes host       
+  environment data.                                                           
+                                                                              
+  ## Runtime Composition Model                                                
+                                                                              
+  This section explains how primitives become available in a runtime, how the 
+  pieces fit together, and why caller-controlled composition matters.         
+                                                                              
+  A go-go-goja runtime starts with goja, then adds the goja_nodejs/require    
+  registry, the event loop, and selected native modules. Modules under        
+  modules/ implement modules.NativeModule and register themselves into        
+  modules.DefaultRegistry through init() functions.                           
+                                                                              
+  The factory always installs data-only primitives and safe globals:          
+                                                                              
+  • console, from goja_nodejs/console                                         
+  • Buffer, from goja_nodejs/buffer                                           
+  • URL and URLSearchParams, from goja_nodejs/url                             
+  • performance.now(), implemented by go-go-goja                              
+  • require("crypto") and require("node:crypto")                              
+  • require("events") and require("node:events")                              
+  • require("path") and require("node:path")                                  
+  • require("time")                                                           
+  • require("timer")                                                          
+                                                                              
+  A plain engine.NewRuntimeFactoryBuilder().Build() enables the full default  
+  registry, including host-access modules. For a tighter sandbox, select an   
+  explicit module set with UseModuleMiddleware(engine.MiddlewareOnly(...)) or 
+  use UseModuleMiddleware(engine.MiddlewareSafe()):                           
+                                                                              
+    factory, err := engine.NewRuntimeFactoryBuilder().                        
+        WithModules(                                                          
+            engine.MiddlewareOnly("fs"),                                      
+            engine.MiddlewareOnly("os"),                                      
+        ).                                                                    
+        Build()                                                               
+                                                                              
+  The default builder includes every module in modules.DefaultRegistry,       
+  including host-access modules such as fs, os, exec, and database/db. Use the
+  all-modules default only when the JavaScript code is trusted enough for that
+  level of access.                                                            
+                                                                              
+  The process module and global are not installed by default. Enable them only
+  when exposing host environment variables is acceptable:                     
+                                                                              
+    factory, err := engine.NewRuntimeFactoryBuilder().                        
+        WithModules(engine.ProcessModule()).                                  
+        WithRuntimeInitializers(engine.ProcessEnv()).                         
+        Build()                                                               
+                                                                              
+  Use only ProcessEnv() if scripts need the global process object but not     
+  require("process"). Use only ProcessModule() if scripts should be able to   
+  call require("process") or require("node:process") but should not receive a 
+  global process binding.                                                     
+                                                                              
+  ## Embedding from Third-Party Packages                                      
+                                                                              
+  This section shows how an application or library outside this repository    
+  should construct a runtime with the primitive modules enabled. The key idea 
+  is that module registration and runtime construction are explicit: import   
+  the engine package, build a factory, and opt in to the module set you want. 
+                                                                              
+  A minimal runtime already includes data-only primitives such as crypto, path,
+  time, and timer:                                                            
+                                                                              
+    package myruntime                                                         
+                                                                              
+    import (                                                                  
+        "context"                                                             
+                                                                              
+        "github.com/go-go-golems/go-go-goja/pkg/engine"                       
+    )                                                                         
+                                                                              
+    func NewRuntime(ctx context.Context) (*engine.Runtime, error) {           
+        factory, err := engine.NewRuntimeFactoryBuilder().Build()             
+        if err != nil {                                                       
+            return nil, err                                                   
+        }                                                                     
+                                                                              
+        return factory.NewRuntime(engine.WithStartupContext(ctx), engine.     
+  WithLifetimeContext(ctx))                                                   
+    }                                                                         
+                                                                              
+  If your package wants file and OS access, opt in explicitly:                
+                                                                              
+    factory, err := engine.NewRuntimeFactoryBuilder().                        
+        UseModuleMiddleware(engine.MiddlewareOnly("fs", "os")).               
+        Build()                                                               
+                                                                              
+  For a single module, use:                                                   
+                                                                              
+    factory, err := engine.NewRuntimeFactoryBuilder().                        
+        UseModuleMiddleware(engine.MiddlewareOnly("fs")).                     
+        Build()                                                               
+                                                                              
+  The engine package already contains the blank imports that make built-in    
+  modules register themselves, so third-party packages do not need to blank-  
+  import each module manually.                                                
+                                                                              
+  If the application wants process environment access, opt in explicitly. For 
+  both require("process") and the global process object, use:                 
+                                                                              
+    factory, err := engine.NewRuntimeFactoryBuilder().                        
+        WithModules(                                                          
+            engine.MiddlewareOnly("fs"),                                      
+            engine.ProcessModule(),                                           
+        ).                                                                    
+        WithRuntimeInitializers(engine.ProcessEnv()).                         
+        Build()                                                               
+                                                                              
+  Use ProcessEnv() only when JavaScript should see host environment variables 
+  through global process.env. Use ProcessModule() when JavaScript should be   
+  able to import the same host environment capability with require("process") 
+  or require("node:process"). Without these opt-ins, global process,          
+  require("process"), and require("node:process") are unavailable.            
+                                                                              
+  A runtime created this way can execute scripts such as:                     
+                                                                              
+    const fs = require("node:fs");                                            
+    const path = require("node:path");                                        
+    const crypto = require("node:crypto");                                    
+                                                                              
+    const file = path.join("/tmp", crypto.randomUUID() + ".txt");             
+    fs.writeFileSync(file, Buffer.from("hello"));                             
+    console.log(fs.readFileSync(file, "utf8"));                               
+                                                                              
+  For a tighter sandbox, do not rely on the all-modules default builder.      
+  Instead, use UseModuleMiddleware(engine.MiddlewareSafe()), register only the
+  modules your application wants through                                      
+  UseModuleMiddleware(engine.MiddlewareOnly(...)), or provide explicit        
+  engine.NativeModuleRegistrar values.                                        
+                                                                              
+  ## Available Primitives                                                     
+                                                                              
+  This section lists the current built-in primitives, what each one is for,   
+  and                                                                         
+  how scripts should use them in practice.                                    
+                                                                              
+   Primitive       | How to access it | Purpose          | Notes              
+  -----------------|------------------|------------------|------------------  
+   Buffer          | global,          | Binary data      | Installed          
+                   | require("buffer" |                  | globally by        
+                   | ),               |                  | default through    
+                   | require("node:bu |                  | goja_nodejs.       
+                   | ffer")           |                  |                    
+   URL,            | global,          | URL parsing      | Installed          
+   URLSearchParams | require("url"),  |                  | globally by        
+                   | require("node:ur |                  | default through    
+                   | l")              |                  | goja_nodejs.       
+   util            | require("util"), | Formatting       | Provided by        
+                   | require("node:ut | helpers          | goja_nodejs.       
+                   | il")             |                  |                    
+   process /       | opt-in           | Environment      | Both module and    
+   node:process    | require("process | variables        | global are opt-    
+                   | ") or            |                  | in.                
+                   | require("node:pr |                  |                    
+                   | ocess") with     |                  |                    
+                   | engine.ProcessMo |                  |                    
+                   | dule(); opt-in   |                  |                    
+                   | global with      |                  |                    
+                   | engine.ProcessEn |                  |                    
+                   | v()              |                  |                    
+   fs / node:fs    | default          | Promise-based    | Host filesystem    
+                   | require("fs") or | and sync file    | access; enabling   
+                   | require("node:fs | I/O              | fs also            
+                   | "); remove with  |                  | registers          
+                   | safe/only        |                  | node:fs.           
+                   | middleware       |                  |                    
+   events /        | default          | Go-native        | Data-only;         
+   node:events     | require("events" | EventEmitter     | helper modules     
+                   | ) or             |                  | may adopt          
+                   | require("node:ev |                  | emitters           
+                   | ents")           |                  | explicitly.        
+   path /          | default          | Host-platform    | Data-only; uses    
+   node:path       | require("path")  | path helpers     | Go filepath; no    
+                   | or               |                  | posix/win32        
+                   | require("node:pa |                  | split yet.         
+                   | th")             |                  |                    
+   os / node:os    | default          | Host OS          | Host info          
+                   | require("os") or | information      | access; enabling   
+                   | require("node:os |                  | os also            
+                   | "); remove with  |                  | registers          
+                   | safe/only        |                  | node:os.           
+                   | middleware       |                  |                    
+   crypto /        | default          | UUIDs, random    | Data-only          
+   node:crypto     | require("crypto" | bytes, basic     | default            
+                   | ) or             | hashes           | primitive.         
+                   | require("node:cr |                  |                    
+                   | ypto")           |                  |                    
+   time            | default          | Explicit timing  | Data-only; pairs   
+                   | require("time")  | helper           | with global        
+                   |                  |                  | performance.now(   
+                   |                  |                  | ).                 
+   performance     | global           | Monotonic        | Provides           
+                   |                  | elapsed timing   | performance.now(   
+                   |                  |                  | ).                 
+   console.time*   | global console   | Quick timing     | Adds time,         
+                   |                  | logs             | timeLog, and       
+                   |                  |                  | timeEnd.           
+                                                                              
+  ## Node-prefixed aliases                                                    
+                                                                              
+  Modern Node.js supports node: specifiers such as node:fs, node:path, and    
+  node:events to make it explicit that a script wants a built-in module rather
+  than a package from node_modules. go-go-goja follows that convention for    
+  modules that are Node-compatible or mostly Node-compatible.                 
+                                                                              
+  Data-only aliases are available by default:                                 
+                                                                              
+    require("node:events");                                                   
+    require("node:path");                                                     
+    require("node:crypto");                                                   
+    require("node:buffer");                                                   
+    require("node:url");                                                      
+    require("node:util");                                                     
+                                                                              
+  Host-access aliases are part of the default registry unless you restrict it.
+  Calling engine.MiddlewareOnly("fs") registers both fs and node:fs; calling  
+  engine.MiddlewareOnly("fs", "os") registers fs, node:fs, os, and node:os.   
+  engine.ProcessModule() registers both process and node:process.             
+                                                                              
+  Custom go-go-goja modules do not receive node: aliases. For example, time,  
+  timer, exec, database, fswatch, and Watermill helpers are custom            
+  host/runtime features rather than Node built-ins.                           
+                                                                              
+  ## File System APIs                                                         
+                                                                              
+  The fs module is async-first but also exposes sync helpers for scripts that 
+  intentionally block the runtime. The async helpers return Promises and      
+  should be used with await in interactive or long-running scripts.           
+                                                                              
+    const fs = require("fs");                                                 
+                                                                              
+    await fs.mkdir("/tmp/goja-demo", { recursive: true });                    
+    await fs.writeFile("/tmp/goja-demo/message.txt", "hello", { encoding:     
+  "utf8" });                                                                  
+                                                                              
+    const asBuffer = await fs.readFile("/tmp/goja-demo/message.txt");         
+    console.log(asBuffer.toString());                                         
+                                                                              
+    const asString = await fs.readFile("/tmp/goja-demo/message.txt", "utf8"); 
+    console.log(asString);                                                    
+                                                                              
+  Reads return Buffer by default and strings when an encoding is supplied.    
+  Writes and appends accept strings, Buffers, TypedArrays, and DataViews. This
+  matches the most common Node.js workflows and avoids accidental string      
+  conversion of binary data.                                                  
+                                                                              
+  Useful operations include:                                                  
+                                                                              
+    await fs.exists(path);                                                    
+    await fs.readdir(path);                                                   
+    await fs.stat(path);                                                      
+    await fs.appendFile(path, Buffer.from("more"));                           
+    await fs.copyFile(src, dst);                                              
+    await fs.rename(oldPath, newPath);                                        
+    await fs.unlink(path);                                                    
+    await fs.rm(path, { recursive: true, force: true });                      
+                                                                              
+  Sync variants use the same names with Sync suffix:                          
+                                                                              
+    const fs = require("fs");                                                 
+                                                                              
+    fs.writeFileSync("/tmp/goja-demo/sync.txt", Buffer.from("sync"));         
+    const buf = fs.readFileSync("/tmp/goja-demo/sync.txt");                   
+    const text = fs.readFileSync("/tmp/goja-demo/sync.txt", { encoding: "utf8"
+  });                                                                         
+                                                                              
+  When a filesystem operation fails, go-go-goja throws or rejects with an     
+  Error                                                                       
+  object that includes common Node-style fields:                              
+                                                                              
+    try {                                                                     
+      fs.readFileSync("/tmp/does-not-exist");                                 
+    } catch (err) {                                                           
+      console.log(err.code);    // ENOENT                                     
+      console.log(err.path);    // /tmp/does-not-exist                        
+      console.log(err.syscall); // open                                       
+    }                                                                         
+                                                                              
+  ## EventEmitter APIs                                                        
+                                                                              
+  The events module provides a Go-native subset of Node's EventEmitter. It is 
+  useful for JavaScript-only listener dispatch and as a typed handle that Go  
+  helper modules can adopt when JavaScript passes an emitter back into Go.    
+                                                                              
+    const EventEmitter = require("events");                                   
+    const emitter = new EventEmitter();                                       
+                                                                              
+    emitter.once("ready", (name) => console.log("first", name));              
+    emitter.on("ready", (name) => console.log("always", name));               
+                                                                              
+    emitter.emit("ready", "goja");                                            
+    emitter.emit("ready", "again");                                           
+    console.log(emitter.listenerCount("ready"));                              
+                                                                              
+  Supported methods include on/addListener, once, off/removeListener,         
+  removeAllListeners, emit, listeners, rawListeners, listenerCount, and       
+  eventNames. Emitting "error" without an error listener throws, matching the 
+  common Node EventEmitter behavior.                                          
+                                                                              
+  ### Connected EventEmitter helpers                                          
+                                                                              
+  pkg/jsevents builds opt-in Go resource helpers on top of the Go-native      
+  EventEmitter. These helpers are not default primitives because they connect 
+  JavaScript to host resources. An embedding application installs the         
+  connected-emitter manager and whichever helpers it wants:                   
+                                                                              
+    factory, err := engine.NewRuntimeFactoryBuilder().                        
+        WithRuntimeInitializers(                                              
+            jsevents.Install(),                                               
+            jsevents.FSWatchHelper(jsevents.FSWatchOptions{                   
+                Root: "/tmp/my-app-sandbox",                                  
+            }),                                                               
+        ).                                                                    
+        Build()                                                               
+                                                                              
+  JavaScript creates the emitter and passes it to the helper. The helper      
+  adopts the emitter and schedules all Go-originated events back onto the     
+  runtime owner thread:                                                       
+                                                                              
+    const EventEmitter = require("events");                                   
+                                                                              
+    const watcher = new EventEmitter();                                       
+    const conn = fswatch.watch("/tmp/my-app-sandbox", watcher);               
+                                                                              
+    watcher.on("event", (ev) => {                                             
+      console.log(ev.name, ev.op, ev.create, ev.write);                       
+    });                                                                       
+    watcher.on("error", (err) => {                                            
+      console.error(err.path, err.message);                                   
+    });                                                                       
+                                                                              
+    conn.close();                                                             
+                                                                              
+  fswatch.watch(path, emitter, options?) watches one file or directory with   
+  github.com/fsnotify/fsnotify. The returned connection has id, path,         
+  recursive, debounceMs, include, exclude, and idempotent close() fields.     
+  Configure FSWatchOptions.Root and/or AllowPath when scripts should only     
+  watch selected paths.                                                       
+                                                                              
+  Recursive watching is available only when the host opts in with             
+  AllowRecursive: true because it can allocate one OS watch per directory:    
+                                                                              
+    factory, err := engine.NewRuntimeFactoryBuilder().                        
+        WithRuntimeInitializers(                                              
+            jsevents.Install(),                                               
+            jsevents.FSWatchHelper(jsevents.FSWatchOptions{                   
+                Root: "/tmp/my-app-sandbox",                                  
+                AllowRecursive: true,                                         
+                MaxDebounce: time.Second,                                     
+            }),                                                               
+        ).                                                                    
+        Build()                                                               
+                                                                              
+  JavaScript may then request recursive watching, trailing debounce, and      
+  include/exclude glob filtering:                                             
+                                                                              
+    const conn = fswatch.watch("/tmp/my-app-sandbox", watcher, {              
+      recursive: true,                                                        
+      debounceMs: 100,                                                        
+      include: ["**/*.js", "**/*.ts"],                                        
+      exclude: ["**/node_modules/**", "**/.git/**"]                           
+    });                                                                       
+                                                                              
+  Event payloads include relativeName, recursive, debounced, and count in     
+  addition to the fsnotify operation booleans. The helper uses typed Go       
+  structs for options and payloads, then builds lowerCamel JavaScript objects 
+  explicitly.                                                                 
+                                                                              
+  ## Path APIs                                                                
+                                                                              
+  The path module helps scripts build and inspect filesystem paths without    
+  hand-writing separators. It uses Go's path/filepath, so it follows the host 
+  platform instead of forcing POSIX behavior.                                 
+                                                                              
+    const path = require("path");                                             
+                                                                              
+    const file = path.join("/tmp", "goja-demo", "message.txt");               
+    console.log(path.dirname(file));                                          
+    console.log(path.basename(file));                                         
+    console.log(path.extname(file));                                          
+    console.log(path.isAbsolute(file));                                       
+    console.log(path.relative("/tmp", file));                                 
+    console.log(path.separator);                                              
+    console.log(path.delimiter);                                              
+                                                                              
+  Use path whenever a script constructs filenames that will be passed to fs.  
+  This keeps scripts portable across Unix-like and Windows hosts. If a script 
+  needs deterministic POSIX or Windows semantics independent of the host, that
+  is not implemented yet; add path.posix/path.win32 support before relying on 
+  that behavior.                                                              
+                                                                              
+  ## OS APIs                                                                  
+                                                                              
+  The os module exposes a small subset of host operating-system information.  
+  It                                                                          
+  is useful for locating home directories, temporary directories, and host    
+  metadata without exposing the full process global.                          
+                                                                              
+    const os = require("os");                                                 
+                                                                              
+    console.log(os.homedir());                                                
+    console.log(os.tmpdir());                                                 
+    console.log(os.platform());                                               
+    console.log(os.arch());                                                   
+    console.log(os.hostname());                                               
+    console.log(os.cpus().length);                                            
+    console.log(os.EOL);                                                      
+                                                                              
+  The current release() and type() implementations are pragmatic values based 
+  on Go runtime information. They are good enough for broad branching logic   
+  but are not exact Node.js clones.                                           
+                                                                              
+  ## Crypto APIs                                                              
+                                                                              
+  The crypto module provides the small set of cryptographic primitives that   
+  scripts commonly need for IDs, random data, and checksums.                  
+                                                                              
+    const crypto = require("crypto");                                         
+                                                                              
+    const id = crypto.randomUUID();                                           
+    const bytes = crypto.randomBytes(16);                                     
+    const sha = crypto.createHash("sha256")                                   
+      .update("hello")                                                        
+      .digest("hex");                                                         
+                                                                              
+  Supported hash algorithms are:                                              
+                                                                              
+  • md5                                                                       
+  • sha1                                                                      
+  • sha256                                                                    
+  • sha512                                                                    
+                                                                              
+  digest() returns a Buffer by default. digest("hex") and digest("base64")    
+  return strings.                                                             
+                                                                              
+  This subset intentionally avoids streaming classes, keys, ciphers,          
+  signatures, and other advanced Node crypto APIs. Add those only when a      
+  concrete script or package requires them.                                   
+                                                                              
+  ## Timing APIs                                                              
+                                                                              
+  Timing primitives let scripts measure their own performance from JavaScript.
+  Use performance.now() for high-resolution elapsed milliseconds, console.    
+  time*                                                                       
+  for quick logs, or require("time") when you prefer explicit imports.        
+                                                                              
+    const t0 = performance.now();                                             
+    await fs.readFile("/tmp/goja-demo/message.txt");                          
+    console.log(`read took ${performance.now() - t0}ms`);                     
+                                                                              
+    console.time("work");                                                     
+    for (let i = 0; i < 100000; i++) {}                                       
+    console.timeLog("work");                                                  
+    console.timeEnd("work");                                                  
+                                                                              
+    const time = require("time");                                             
+    const start = time.now();                                                 
+    // ... work ...                                                           
+    console.log(time.since(start));                                           
+                                                                              
+  The runtime uses monotonic elapsed time from Go's time package, so          
+  measurements are appropriate for durations. Do not use these values as wall-
+  clock timestamps.                                                           
+                                                                              
+  ## Security and Sandboxing Notes                                            
+                                                                              
+  These primitives expose useful host capabilities. That is powerful, but it  
+  means embedders need a clear sandbox policy.                                
+                                                                              
+  • fs and os expose host filesystem and OS details; they are present in the  
+  all-modules default and should be removed with MiddlewareSafe,              
+  MiddlewareOnly, or explicit module selection for untrusted code.            
+  • events, path, and crypto are data-only modules with bare and node: names; 
+  time and timer are custom data-only primitives and have no node: aliases.   
+  • crypto.randomBytes() uses host randomness.                                
+  • require("process").env and require("node:process").env require explicit   
+  engine.ProcessModule() opt-in, and global process requires explicit engine. 
+  ProcessEnv() opt-in.                                                        
+  • exec and database remain selectable modules and should be treated as more 
+  sensitive than the data-only primitives documented here.                    
+                                                                              
+  If your application runs untrusted JavaScript, do not blindly use the all-  
+  modules default builder. Compose a smaller registry with                    
+  UseModuleMiddleware(engine.MiddlewareSafe()) or                             
+  UseModuleMiddleware(engine.MiddlewareOnly(...)) before evaluating untrusted 
+  scripts.                                                                    
+                                                                              
+  ## Implementation Map                                                       
+                                                                              
+  This section maps the JavaScript APIs back to Go files so maintainers can   
+  review behavior quickly.                                                    
+                                                                              
+   API                                | Main files                            
+  ------------------------------------|-------------------------------------  
+   Node core registration             | pkg/engine/nodejs_init.go             
+   Global Buffer/URL/performance      | pkg/engine/factory.go,                
+   install                            | pkg/engine/performance.go             
+   Optional process / node:process    | pkg/engine/module_specs.go,           
+   module and process global          | ProcessModule(), ProcessEnv()         
+   fs / node:fs                       | modules/fs/fs.go, fs_async.go,        
+                                      | fs_sync.go, fs_errors.go              
+   events / node:events               | modules/events/events.go              
+   path / node:path                   | modules/path/path.go                  
+   os / node:os                       | modules/os/os.go                      
+   crypto / node:crypto               | modules/crypto/crypto.go              
+   time                               | modules/time/time.go                  
+                                                                              
+  Smoke tests live next to each module and execute real JavaScript through a  
+  real runtime. Prefer adding tests there before changing module behavior.    
+                                                                              
+  ## Troubleshooting                                                          
+                                                                              
+   Problem                | Cause                  | Solution                 
+  ------------------------|------------------------|------------------------  
+   require("fs") or       | The runtime was built  | Add                      
+   require("node:fs")     | with safe/only         | .UseModuleMiddleware(e   
+   fails                  | middleware or an       | ngine.MiddlewareOnly("   
+                          | explicit module set    | fs", ...)); this         
+                          | that excluded fs       | registers both names.    
+   process is undefined   | Global process is opt- | Add                      
+                          | in                     | .WithRuntimeInitialize   
+                          |                        | rs(engine.ProcessEnv()   
+                          |                        | ) if exposing global     
+                          |                        | process.env is           
+                          |                        | acceptable.              
+   require("process") or  | The process module is  | Add                      
+   require("node:process" | opt-in because it      | .WithModules(engine.Pr   
+   ) fails                | exposes host           | ocessModule()) only if   
+                          | environment variables  | scripts should be able   
+                          |                        | to import process.env.   
+   fs.readFile(path)      | Node-style default     | Pass an encoding:        
+   returns a Buffer, not  | read behavior          | await                    
+   a string               |                        | fs.readFile(path,        
+                          |                        | "utf8").                 
+   Buffer.isBuffer is     | goja_nodejs Buffer     | Check Buffer-like        
+   missing                | does not implement     | behavior with length,    
+                          | every Node helper      | toString(), or add a     
+                          |                        | helper if a package      
+                          |                        | requires it.             
+   path behavior differs  | path uses host         | Add/use future           
+   from POSIX examples    | filepath               | path.posix for host-     
+                          |                        | independent POSIX        
+                          |                        | behavior.                
+   crypto.createHash("alg | Only a small algorithm | Use md5, sha1, sha256,   
+   orithm") fails         | set is implemented     | or sha512, or extend     
+                          |                        | modules/crypto.          
+                                                                              
+  ## See Also                                                                 
+                                                                              
+  • glaze help introduction for the runtime overview.                         
+  • glaze help creating-modules for the native module implementation pattern. 
+  • glaze help async-patterns for Promise settlement and owner-thread rules.  
+  • glaze help connected-eventemitters-developer-guide for connected helper   
+  design, fswatch, Watermill, typed payloads, and review checklists.          
+  • glaze help repl-usage for interactive JavaScript evaluation.              
+

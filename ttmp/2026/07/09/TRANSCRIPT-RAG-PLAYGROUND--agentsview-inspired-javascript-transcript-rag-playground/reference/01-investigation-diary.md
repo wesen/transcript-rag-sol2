@@ -1,0 +1,447 @@
+---
+Title: Investigation diary
+Ticket: TRANSCRIPT-RAG-PLAYGROUND
+Status: review
+Topics:
+    - rag
+    - javascript
+    - transcripts
+    - vector-search
+DocType: reference
+Intent: long-term
+Owners: []
+RelatedFiles: []
+ExternalSources: []
+Summary: Chronological evidence, commands, experiments, failures, and review guidance for the AgentsView-inspired JavaScript transcript RAG playground.
+LastUpdated: 2026-07-09T16:35:00-04:00
+WhatFor: Reproduce the research, understand why the design changed, and continue the playground implementation without rediscovering source/API constraints.
+WhenToUse: Read alongside the main design document during review, implementation, or troubleshooting of the ticket experiments.
+---
+
+# Investigation diary
+
+## Goal
+
+Record how the AgentsView transcript RAG design was analyzed, how the local xgoja/minitrace/Geppetto/Bleve capabilities were verified, what failed, and how the resulting implementation recommendation was derived.
+
+## Step 1: Create the ticket and establish constraints
+
+I created a new docmgr workspace before doing substantive research so every conclusion, script, generated API capture, and experiment had a stable home. The ticket is `TRANSCRIPT-RAG-PLAYGROUND`, titled “AgentsView-inspired JavaScript transcript RAG playground.”
+
+I also checked the workspace and all target repositories before writing. The workspace had no existing ticket. The requested AgentsView, Geppetto, researchctl, and rag-evaluation-system directories were present, as were `docmgr`, `remarquee`, `xgoja`, `goja-repl`, `pinocchio`, and `go-minitrace` executables.
+
+### Prompt Context
+
+**User prompt (verbatim):**
+
+> reate a new docmgr ticket to analyze how ~/code/others/llms/agentsview/ does RAG and how this can be used using `xgoja help --all` and `goja-repl help --all` and `pinocchio help --all` (which has the    
+> JS API doc for geppetto, see ~/code/wesen/go-go-golems/geppetto) to recreate something similar, using also the xgoja `go-minitrace help --all` JS API.                                                      
+>                                                                                                                                                                                                            
+> Create  a detailed analysis / design / implementation guide that is for a new intern, explaining all the parts of the system needed to understand what it is, with prose paragraphs and bullet point sand   
+> pseudocode and diagrams and api references and file references. It should be very clear and technical. Store in the ticket and the nupload to remarkable.                                                   
+>                                                                                                                                                                                                            
+>                                                                                                                                                                                                            
+> Store every script and experiment you write in the scripts folder of the ticket.   
+>
+> The goal is to have a JS exploration plyagrund with which we can quickly iterate over various chunking  / embedding / searching APIs by combining the primitives we have, and follow the agentsview approach. If possible I want to avoid writing custom go code, although that might be necessary to provide a useful reusable DSL for working with transcripts and vector search. 
+>
+> Look at modern fluent builder composable JS API designs like in /home/manuel/workspaces/2026-06-30/benchmark-cpu-inference/researchctl or /home/manuel/workspaces/2026-07-03/improve-rag-evaluation-system/rag-evaluation-system
+
+**Assistant interpretation:** Create a new ticket containing an exhaustive, evidence-backed, intern-oriented design for a JavaScript-first transcript RAG playground; use the four CLI help surfaces plus local repositories; keep all experiments under the ticket; validate a low-Go composition if possible; and publish the final bundle to reMarkable.
+
+**Inferred user intent:** Establish a practical architecture and runnable starting point for rapid chunking, embedding, search, and evaluation experiments without prematurely committing to a custom Go implementation.
+
+### What I did
+
+- Ran `docmgr status --summary-only`.
+- Inspected the workspace with `git status --short` and `find`.
+- Verified all requested repositories and tools.
+- Added vocabulary topics: `rag`, `javascript`, `transcripts`, and `vector-search`.
+- Created the ticket, primary design document, and diary.
+
+### Why
+
+- The ticket-first workflow prevents temporary research from leaking outside the requested workspace.
+- Explicit topics let `docmgr doctor` validate and index the resulting documents.
+- Tool and repository checks distinguish missing prerequisites from design problems.
+
+### What worked
+
+- Ticket creation produced `index.md`, `tasks.md`, `changelog.md`, the design document, the diary, and standard directories.
+- Every target repository and executable was available.
+
+### What didn't work
+
+- N/A.
+
+### What I learned
+
+- The current workspace was intentionally empty except for docmgr scaffolding, so the ticket could be created without colliding with prior work.
+- The correct ticket root is `ttmp/2026/07/09/TRANSCRIPT-RAG-PLAYGROUND--agentsview-inspired-javascript-transcript-rag-playground`.
+
+### What was tricky to build
+
+- The main constraint was procedural: scripts and experiments could not be scattered across `/tmp` or source repositories. I reserved the ticket `scripts/` tree for both source and generated CLI evidence.
+
+### What warrants a second pair of eyes
+
+- Confirm the ticket ID and title are the desired long-term names before implementation work starts in another repository.
+
+### What should be done in the future
+
+- N/A.
+
+### Code review instructions
+
+- Start at the ticket `index.md` and confirm the generated document links and topics.
+- Run `docmgr status --summary-only` from the workspace root.
+
+### Technical details
+
+Commands:
+
+```bash
+docmgr ticket create-ticket \
+  --ticket TRANSCRIPT-RAG-PLAYGROUND \
+  --title "AgentsView-inspired JavaScript transcript RAG playground" \
+  --topics rag,javascript,transcripts,vector-search
+```
+
+## Step 2: Capture APIs and map AgentsView's retrieval invariants
+
+I wrote `scripts/capture-cli-help.sh` and used it to capture the requested `help --all` indexes plus the relevant detailed topics. The resulting evidence corpus is more than ten thousand lines and lives under `scripts/artifacts/cli-help/`.
+
+I then read AgentsView’s semantic-search documents and traced their claims into `internal/db`, `internal/vector`, configuration, command, and test files. The central insight was that its quality comes from a transcript-specific unit model, stable identities, generation lifecycle, and unit-level fusion—not merely from calling an embedding endpoint.
+
+### Prompt Context
+
+**User prompt (verbatim):** (see Step 1)
+
+**Assistant interpretation:** Use local CLI documentation and line-anchored source evidence to explain both the reusable primitives and AgentsView’s exact retrieval behavior.
+
+**Inferred user intent:** Avoid a shallow “add embeddings and cosine search” design; identify the architectural details required for a useful transcript system.
+
+### What I did
+
+- Captured top-level help indexes for xgoja, goja-repl, pinocchio, and go-minitrace.
+- Captured detailed xgoja v2, provider lifecycle, DSL, database, minitrace, Geppetto, embeddings, and schema topics.
+- Read `docs/semantic-search-internals.md` and `docs/semantic-search.md` in AgentsView.
+- Traced unit reduction, mirror schema, chunking, build, KNN hydration, semantic filtering, and hybrid RRF to source.
+- Recorded repository revisions.
+- Inspected Geppetto’s JavaScript module, embedding wrapper, provider, and TypeScript declaration.
+- Inspected go-minitrace exports, normalized schema, query recipes, DB/session builders, and xgoja example.
+
+### Why
+
+- CLI help documents the intended public API, while source establishes the runtime contract and reveals drift.
+- AgentsView’s docs are unusually detailed, but line-level source evidence was needed before recommending that its invariants be copied.
+
+### What worked
+
+- `scripts/capture-cli-help.sh` produced 10,297 lines after adding database and filesystem topics.
+- AgentsView’s documentation aligned closely with source: user/run reduction, 15 percent chunk overlap, mirror/generation schema, unit-keyed RRF, subordinate penalty, and anchored citations all had concrete implementations.
+- Geppetto source confirmed `gp.embeddings(settings).embed`, `embedBatch`, and `model`.
+- go-minitrace exposed enough normalized turn data to implement document strategies in JavaScript.
+
+### What didn't work
+
+- `xgoja run --help` failed because xgoja is a generator and has no top-level `run` command:
+
+```text
+Error: unknown command "run" for "xgoja"
+Run 'xgoja --help' for usage.
+```
+
+- The installed `pinocchio help geppetto-js-api-reference` did not document `gp.embeddings`, although the checked-out Geppetto source and TypeScript declaration did.
+- A broad initial `rg` across all repositories produced truncated output; subsequent reads were narrowed to named packages, symbols, and line ranges.
+
+### What I learned
+
+- xgoja generates binaries whose built-in command surfaces may include `run`, `eval`, `repl`, or `jsverbs`; xgoja itself does not execute JavaScript.
+- The local Geppetto runtime can be newer than installed Pinocchio help. The runtime built by the experiment, not a separate installed help page, must be smoke-tested.
+- AgentsView reduces approximately 1.1 million assistant messages to about 44,000 runs in its observed corpus. That empirical result makes assistant-run units the correct baseline experiment.
+- AgentsView hybrid search fuses at unit identity, even though its FTS leg starts at message identity.
+
+### What was tricky to build
+
+- The boundary between observed and inferred behavior required care. For example, Bleve can perform RRF internally, but that is not automatically equivalent to AgentsView because Bleve’s indexed identity may be a chunk rather than a conversation unit.
+- Repository state was not uniformly clean. Geppetto already had `UU ttmp/vocabulary.yaml` and unrelated untracked ticket files; I treated it as read-only evidence and made no changes there.
+
+### What warrants a second pair of eyes
+
+- Verify whether the installed Pinocchio help should be regenerated from current Geppetto docs.
+- Review the recommendation to treat source/tests/declarations as authoritative for `gp.embeddings` in this local build.
+- Confirm that minitrace’s normalized turn identity is stable enough across adapters for incremental unit keys.
+
+### What should be done in the future
+
+- Add a runtime/declaration parity test to the eventual playground build.
+- Update Geppetto’s public JavaScript API help to mention embeddings if the omission still exists upstream.
+
+### Code review instructions
+
+- Start with `scripts/capture-cli-help.sh` and inspect the generated `cli-help` directory.
+- Read the AgentsView references listed in the primary design document.
+- Validate the embedding surface in `geppetto/pkg/js/modules/geppetto/api_embeddings.go` and `spec/geppetto.d.ts.tmpl`.
+
+### Technical details
+
+Key commands:
+
+```bash
+xgoja help --all
+goja-repl help --all
+pinocchio help --all
+go-minitrace help --all
+```
+
+## Step 3: Build a no-custom-Go JavaScript composition prototype
+
+I created an xgoja v2 spec that selects the go-minitrace and Geppetto providers and embeds ticket-local jsverbs. The JavaScript library implements a fluent pipeline, a minitrace source, AgentsView-style user/assistant-run reduction, overlapping rune chunks, an offline deterministic embedder, an in-memory cosine index, and a Geppetto embedding adapter.
+
+The non-vector smoke proves that transcript parsing, pipeline composition, profile resolution, and embedding-provider construction can coexist in one generated runtime. It intentionally does not send network requests or read environment variables.
+
+### Prompt Context
+
+**User prompt (verbatim):** (see Step 1)
+
+**Assistant interpretation:** Test the claim that a useful playground can be assembled with JavaScript plus existing xgoja providers before recommending custom Go.
+
+**Inferred user intent:** Receive an implementation guide grounded in something runnable, not only conceptual API sketches.
+
+### What I did
+
+- Added `scripts/playground/xgoja.yaml`.
+- Added a ticket-local embedding profile with an Ollama configuration shape.
+- Added `verbs/lib/rag.js`, `verbs/playground.js`, and a minitrace fixture.
+- Added `scripts/run-playground-smoke.sh`.
+- Ran xgoja doctor, build, document inspection, offline search, and Geppetto model inspection.
+
+### Why
+
+- A deterministic embedder isolates pipeline semantics from provider availability.
+- Inspecting `gp.embeddings(settings).model()` proves the native wrapper exists without sending transcript content to a provider.
+- A fluent prototype tests the ergonomics borrowed from researchctl and the rag-evaluation-system DSL work.
+
+### What worked
+
+- xgoja doctor validated provider replacements and static imports.
+- xgoja built the generated binary without a handwritten Go entrypoint.
+- The final fixture produced eight normalized rows, four units, and seven chunks.
+- The assistant run correctly spanned turns 2, 3, and 5 while an intervening system row did not split it.
+- The Geppetto adapter reported `nomic-embed-text`, 768 dimensions, and both single/batch methods without network I/O.
+
+### What didn't work
+
+- The first upstream minitrace sample contained role-only turns with no content. The initial smoke therefore reported one normalized row, zero units, and zero chunks. This was not a runtime defect; the fixture was unsuitable for a chunking test.
+- I replaced that dependency with a ticket-local content-rich fixture so the test documents its assumptions.
+
+### What I learned
+
+- go-minitrace’s `mt.session().File(...).Open()` plus bounded SQL is sufficient for early document-strategy work.
+- System rows can be ignored without splitting an assistant run, matching AgentsView’s “excluded rows are invisible” reducer principle.
+- The fluent pipeline remains understandable when native handles are confined to source/embedder/index adapters.
+
+### What was tricky to build
+
+- JavaScript string length is UTF-16 code units, while AgentsView chunks by Unicode runes. The prototype uses `Array.from(text)` for code-point-oriented windows. A production implementation still needs explicit byte and rune offsets for anchoring.
+- The deterministic hash embedder is deliberately not semantic. Its warning is returned with search results to prevent accidental quality claims.
+
+### What warrants a second pair of eyes
+
+- Review Unicode behavior for combining characters and surrogate pairs.
+- Confirm whether system rows should be ignored, indexed separately, or allowed to split runs in any alternative strategy.
+- Confirm whether profile fixtures belong in the eventual library or only in test assets.
+
+### What should be done in the future
+
+- Add unit tests for stable IDs, member offsets, Unicode windows, and anchor selection.
+- Replace array materialization with page-oriented processing before large corpora.
+
+### Code review instructions
+
+- Start in `scripts/playground/verbs/lib/rag.js` at `pipeline()` and follow source → documents → chunker → embedder → index.
+- Run `scripts/run-playground-smoke.sh`.
+- Expect `unitCount: 4`, `chunkCount: 7`, and a Geppetto model response with no request sent.
+
+### Technical details
+
+Validated chain:
+
+```text
+minitrace fixture
+  → normalized turns query
+  → user/run reducer
+  → overlapping rune chunks
+  → deterministic embeddings
+  → in-memory cosine search
+```
+
+## Step 4: Discover and validate goja-bleve vector/hybrid search
+
+While checking what native functionality would still require custom Go, I found that `goja-bleve` already exposes text indexing, vector fields, KNN, and RRF/RSF hybrid scoring through a fluent JavaScript API. It also has an existing Geppetto embedding plus Bleve RAG jsverb.
+
+I added goja-bleve to the generated runtime and created a separate vector xgoja spec with the `vectors` build tag and FAISS linker configuration. The final smoke indexes the ticket’s seven chunks, runs lexical plus KNN retrieval with Bleve RRF, and collapses returned chunks to distinct conversation units.
+
+### Prompt Context
+
+**User prompt (verbatim):** (see Step 1)
+
+**Assistant interpretation:** Explore existing local vector-search primitives before proposing a new Go module, and validate the best candidate in the same xgoja playground.
+
+**Inferred user intent:** Reuse mature local components where possible while preserving the freedom to experiment with retrieval semantics.
+
+### What I did
+
+- Read goja-bleve README, provider, TypeScript declaration, examples, FAISS playbook, and existing RAG jsverb.
+- Verified `/usr/local/lib/libfaiss.so` and `libfaiss_c.so` are installed.
+- Added goja-bleve to both xgoja specs.
+- Added `xgoja-vectors.yaml`, `verbs/vector.js`, and `run-vector-playground-smoke.sh`.
+- Built a FAISS-enabled generated binary and ran a hybrid search.
+
+### Why
+
+- Bleve supplies the native vector and lexical engine that the initial JavaScript-only prototype lacked.
+- A separate vector spec keeps a text/non-vector build usable on machines without FAISS.
+- The deterministic embedder tests KNN and fusion mechanics without external services.
+
+### What worked
+
+- xgoja doctor resolved minitrace, Geppetto, and goja-bleve local providers.
+- The CGO/FAISS vector binary built successfully.
+- The final result reported `vectorSupport: true`, seven indexed chunks, RRF scores, and three unit-collapsed hits.
+- No custom Go code or environment-variable reads were needed.
+
+### What didn't work
+
+- The first shell invocation used the wrong jsverb package path and failed:
+
+```text
+Error: unknown flag: --chunk-size
+```
+
+  Inspecting generated help showed that `vector.js` was mounted as package `vector`, not `rag`. The script was corrected from `playground rag vector-search` to `playground vector vector-search`.
+
+- The first runtime execution then exposed a declaration/runtime mismatch:
+
+```text
+Error: TypeError: Object has no member 'name' at vectorSearch (/vector.js:36:53(132))
+```
+
+  The TypeScript declaration documents `IndexBuilder.name(name)`, but the current memory builder object lacked it. The optional `.name(...)` call was removed, the binary rebuilt, and the smoke passed.
+
+### What I learned
+
+- The initial production-shaped playground can compose existing providers; a new Go RAG layer is not necessary to start.
+- Bleve-native RRF operates at indexed-document identity. Because the prototype indexes chunks, it is not identical to AgentsView’s unit-level fusion.
+- The durable DSL should expose named fusion modes and preserve component ranks rather than silently calling every mode “hybrid.”
+- Generated help is a useful runtime truth source for jsverb command paths.
+
+### What was tricky to build
+
+- FAISS vector support is build-time gated. The xgoja v2 spec needed `go.tags`, `go.ldflags`, `CGO_ENABLED`, and `CGO_LDFLAGS`; a normal non-vector binary must remain available.
+- The documented `.name(...)` method was not present at runtime. Removing optional sugar was safer than patching another repository during this research ticket.
+- Post-search unit collapse prevents duplicate chunks in the returned list, but fusion still happened at chunk rank. The design document explicitly preserves this semantic difference.
+
+### What warrants a second pair of eyes
+
+- Investigate the goja-bleve `IndexBuilder.name` declaration/runtime mismatch upstream.
+- Review whether FAISS is acceptable for target distribution.
+- Review the proposal to implement explicit unit-level RRF in JavaScript for AgentsView-compatible experiments.
+
+### What should be done in the future
+
+- Add a golden test where chunk-level and unit-level RRF produce different orders.
+- Add a live local Ollama smoke only as an explicit, opt-in test.
+- Evaluate reopening a persistent Bleve index and crash-safe generation activation.
+
+### Code review instructions
+
+- Read `scripts/playground/xgoja-vectors.yaml` for native build inputs.
+- Read `scripts/playground/verbs/vector.js` for mapping, batch indexing, KNN, RRF, and unit collapse.
+- Run `scripts/run-vector-playground-smoke.sh` on a machine with FAISS installed.
+- Verify `vectorSupport: true`, `indexedChunks: 7`, and three hits.
+
+### Technical details
+
+Final search shape:
+
+```javascript
+bleve.search()
+  .query(bleve.match(query).field("text"))
+  .knn("embedding", embedder.embed(query), 10, 1.0)
+  .score("rrf")
+  .scoreRankConstant(60)
+  .scoreWindowSize(chunkCount)
+  .build();
+```
+
+## Step 5: Write the design and prepare ticket delivery
+
+I converted the evidence and experiment results into one intern-facing design document. It begins with definitions and a reading guide, then explains AgentsView’s architecture, catalogs existing APIs, identifies gaps, proposes the layered JavaScript/native design, specifies contracts and pseudocode, records decisions, and gives phased implementation and test plans.
+
+The most material design change caused by the experiments is the recommendation to use minitrace + Geppetto + goja-bleve through xgoja before writing a new Go provider. The design still identifies the precise lifecycle and streaming responsibilities that may justify Go later.
+
+### Prompt Context
+
+**User prompt (verbatim):** (see Step 1)
+
+**Assistant interpretation:** Produce the requested clear, technical, long-form deliverable and keep ticket bookkeeping consistent before reMarkable publication.
+
+**Inferred user intent:** Give a new intern enough context and concrete direction to implement the system without needing oral history.
+
+### What I did
+
+- Replaced the generated design template with the complete analysis/design/implementation guide.
+- Added diagrams, pseudocode, API contracts, decision records, risks, open questions, and file references.
+- Wrote this chronological diary.
+- Prepared to relate files, update tasks/changelog, run doctor, and upload the bundle.
+
+### Why
+
+- The implementation guide must explain both what to build and why each boundary exists.
+- Decision records prevent future readers from re-litigating composition versus custom Go without seeing the experiment evidence.
+
+### What worked
+
+- The design connects every major recommendation to source files or a successful ticket-local smoke.
+- The proposed API retains fluent ergonomics without persisting callbacks or opaque handles.
+
+### What didn't work
+
+- N/A at this stage. Delivery validation is recorded below after it completes.
+
+### What I learned
+
+- The remaining hard problem is lifecycle and identity semantics, not basic access to embeddings or vector search.
+- A playground needs named algorithms and inspectable plans; otherwise subtly different hybrid modes become impossible to compare.
+
+### What was tricky to build
+
+- The document had to be exhaustive without presenting the prototype as production-ready. Each proven result is separated from remaining gaps such as member anchoring, stable IDs, generation activation, and large-corpus streaming.
+
+### What warrants a second pair of eyes
+
+- Review the ten open questions in the design, especially repository ownership, stable turn IDs, FAISS portability, and the first evaluation corpus.
+- Review whether the phased point for introducing a Go provider is sufficiently evidence-based.
+
+### What should be done in the future
+
+- Begin Phase 1 only after choosing the owning repository and first relevance-judgment corpus.
+
+### Code review instructions
+
+- Read the design’s executive summary, Sections 7-10, and decision records first.
+- Cross-check claims through the reference map.
+- Run both smoke scripts.
+
+### Technical details
+
+Delivery status will be finalized after:
+
+```bash
+docmgr doctor --ticket TRANSCRIPT-RAG-PLAYGROUND --stale-after 30
+remarquee upload bundle --dry-run ...
+remarquee upload bundle ...
+remarquee cloud ls /ai/2026/07/09/TRANSCRIPT-RAG-PLAYGROUND --long --non-interactive
+```

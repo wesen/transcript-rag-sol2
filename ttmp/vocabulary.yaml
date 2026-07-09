@@ -5,6 +5,14 @@ topics:
       description: Backend services
     - slug: websocket
       description: WebSocket lifecycle & events
+    - slug: rag
+      description: Retrieval-augmented generation architecture and experiments
+    - slug: javascript
+      description: JavaScript runtimes, APIs, and DSL design
+    - slug: transcripts
+      description: Conversation transcript ingestion, chunking, and retrieval
+    - slug: vector-search
+      description: Embedding indexes and vector similarity search
 docTypes:
     - slug: design-doc
       description: Structured rationale and architecture notes

@@ -1,0 +1,57 @@
+schema: xgoja/v2
+name: transcript-rag-playground
+app:
+  name: transcript-rag-playground
+go:
+  module: xgoja.generated/transcript-rag-playground
+  version: "1.26"
+workspace:
+  mode: auto
+providers:
+  - id: go-minitrace
+    import: github.com/go-go-golems/go-minitrace/pkg/minitracejs/provider
+    register: Register
+    module:
+      version: v0.0.0
+      replace: /home/manuel/code/wesen/go-go-golems/go-minitrace
+  - id: geppetto
+    import: github.com/go-go-golems/geppetto/pkg/js/modules/geppetto/provider
+    register: Register
+    module:
+      version: v0.0.0
+      replace: /home/manuel/code/wesen/go-go-golems/geppetto
+  - id: goja-bleve
+    import: github.com/go-go-golems/goja-bleve/pkg/xgoja/providers/bleve
+    register: Register
+    module:
+      version: v0.0.0
+      replace: /home/manuel/code/wesen/go-go-golems/goja-bleve
+runtime:
+  modules:
+    - provider: go-minitrace
+      name: minitrace
+      as: minitrace
+    - provider: geppetto
+      name: geppetto
+      as: geppetto
+    - provider: goja-bleve
+      name: bleve
+      as: bleve
+sources:
+  - id: playground-verbs
+    kind: jsverbs
+    from:
+      dir: ./verbs
+    language: javascript
+commands:
+  - id: playground
+    type: builtin.jsverbs
+    name: playground
+    sources:
+      - playground-verbs
+artifacts:
+  - id: binary
+    type: binary
+    output: dist/transcript-rag-playground
+    sources:
+      - playground-verbs
