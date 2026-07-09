@@ -37,6 +37,19 @@ jq -e '.[0].generations[] | select(.status == "active") | .plan.embedder |
   .name == "nomic-embed-text" and
   .dimensions == 768' <<<"${status_json}"
 
+generation_id="$(jq -r '.[0].generations[] | select(.status == "active") | .generationId' <<<"${status_json}")"
+manifest="${store}/generations/${generation_id}/manifest.json"
+cp "${manifest}" "${manifest}.identity-ok"
+jq '.plan.embedder.dimensions += 1' "${manifest}" >"${manifest}.tmp"
+mv "${manifest}.tmp" "${manifest}"
+if drift_error="$("${binary}" playground generations search "${store}" \
+  "this query must not run" --mode semantic --limit 1 --output json 2>&1)"; then
+  echo "expected persisted embedding identity drift to reject search" >&2
+  exit 1
+fi
+mv "${manifest}.identity-ok" "${manifest}"
+grep -q 'embedding plan mismatch for dimensions' <<<"${drift_error}"
+
 "${binary}" playground generations search "${store}" \
   "conversation-aware transcript chunks and citations" \
   --mode semantic \
