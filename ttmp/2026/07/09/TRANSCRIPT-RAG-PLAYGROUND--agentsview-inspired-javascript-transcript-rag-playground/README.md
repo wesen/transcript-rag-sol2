@@ -10,14 +10,14 @@ Start with the [design and implementation guide](./design-doc/01-agentsview-rag-
 minitrace turns
   → user / assistant-run units
   → overlapping rune chunks + citations
-  → deterministic test embeddings
+  → profile-selected embeddings (Ollama nomic by default)
   → persistent Bleve text + FAISS vectors
   → lexical | semantic | native-rrf | unit-rrf
   → active generation manifest
   → graded retrieval evaluation report
 ```
 
-The deterministic hash embedder proves composition and repeatability. It is not a semantic model-quality baseline.
+Persistent builds default to the ticket-local `ollama-nomic-embedding` Geppetto profile (`nomic-embed-text`, 768 dimensions). Each generation manifest persists the profile, provider, model, and dimensions; search and evaluation reopen that exact profile and reject identity drift. The deterministic hash embedder is available only as the explicit `deterministic-hash-smoke-only` profile for repeatable offline contract tests.
 
 ## Prerequisites
 
@@ -28,6 +28,7 @@ The deterministic hash embedder proves composition and repeatability. It is not 
   - `/home/manuel/code/wesen/go-go-golems/geppetto`
   - `/home/manuel/code/wesen/go-go-golems/goja-bleve`
 - For vector, generation, and evaluation suites: CGO plus FAISS libraries under `/usr/local/lib` (`libfaiss.so` and `libfaiss_c.so`).
+- For the live semantic suite: Ollama running locally with `nomic-embed-text` installed (`ollama pull nomic-embed-text`).
 
 The smoke scripts generate binaries under ignored `scripts/playground/dist/` and temporary indexes/reports under ignored `scripts/playground/work/`.
 
@@ -42,12 +43,19 @@ From this ticket directory:
 ./scripts/run-evaluation-smoke.sh
 ```
 
+The four commands above are offline and select the deterministic smoke profile explicitly where persistence is involved. To exercise the real default embedding path, run:
+
+```bash
+./scripts/run-live-ollama-smoke.sh
+```
+
 The suites validate, respectively:
 
 - canonical plans, fingerprints, diagnostics, offsets, citations, and pluggable strategies;
 - real Scorch/FAISS vector indexing plus native and unit-level RRF;
 - persistent reopen, identical-build reuse, activation, and retirement;
 - exact metric contracts and a four-mode fingerprinted evaluation report.
+- live Geppetto profile resolution, Ollama embeddings, persisted identity, semantic/unit-RRF search, and four-mode evaluation.
 
 ## Command groups
 
@@ -75,7 +83,9 @@ FIXTURE=scripts/playground/fixtures/sample.minitrace.json
 STORE=scripts/playground/work/example-generation
 
 "$BIN" playground generations build "$FIXTURE" "$STORE" \
-  --chunk-size 120 --chunk-overlap 18 --output json
+  --chunk-size 120 --chunk-overlap 18 \
+  --embed-profile ollama-nomic-embedding \
+  --output json
 
 "$BIN" playground generations search "$STORE" "semantic retrieval" \
   --mode unit-rrf --limit 3 --overfetch 20 --output json
@@ -88,6 +98,8 @@ STORE=scripts/playground/work/example-generation
   --output json
 ```
 
+`--embed-profile` is a build-time choice. Search and evaluation intentionally have no embedding-profile override: they resolve the identity stored in the active generation manifest, preventing an index built with one model from being queried with another.
+
 `--report-file` belongs to the evaluation command. `--output` selects Glazed terminal formatting; `--output-file` is reserved by Glazed and must not be reused as a jsverb application field.
 
 ## Source map
@@ -96,6 +108,8 @@ STORE=scripts/playground/work/example-generation
 - `scripts/playground/verbs/lib/bleve-rag.js` — persistent mapping and four retrieval modes.
 - `scripts/playground/verbs/lib/generations.js` — manifests and active-generation lifecycle.
 - `scripts/playground/verbs/lib/evaluation.js` — judgments and metrics.
+- `scripts/playground/verbs/lib/embedder-profiles.js` — build-time profile selection and reopen-time identity validation.
+- `scripts/playground/profiles.yaml` — self-contained local Ollama profile registry.
 - `scripts/playground/fixtures/` — offline minitrace and smoke-only relevance judgments.
 - `scripts/capture-cli-help.sh` — reproducible capture of the requested CLI/API help surfaces.
 

@@ -1,7 +1,7 @@
 ---
 Title: AgentsView-inspired JavaScript transcript RAG playground
 Ticket: TRANSCRIPT-RAG-PLAYGROUND
-Status: active
+Status: complete
 Topics:
     - rag
     - javascript
@@ -19,12 +19,15 @@ RelatedFiles:
       Note: Fingerprinted manifests and building, active, and retired generation lifecycle
     - Path: docs://2026/07/09/TRANSCRIPT-RAG-PLAYGROUND--agentsview-inspired-javascript-transcript-rag-playground/scripts/playground/verbs/lib/evaluation.js
       Note: Versioned judgments and retrieval metric implementation
+    - Path: docs://2026/07/09/TRANSCRIPT-RAG-PLAYGROUND--agentsview-inspired-javascript-transcript-rag-playground/scripts/playground/verbs/lib/embedder-profiles.js
+      Note: Geppetto profile selection and manifest identity validation shared by build, search, and evaluation
 ExternalSources: []
 Summary: Working JavaScript-first transcript RAG playground and intern guide derived from AgentsView, composed from go-minitrace, Geppetto, goja-bleve, and xgoja without custom Go.
-LastUpdated: 2026-07-09T17:53:34.871762594-04:00
+LastUpdated: 2026-07-09T18:05:35.48074508-04:00
 WhatFor: Understand, run, evaluate, and extend the ticket's transcript unit, chunking, embedding, search, generation, and retrieval-evaluation primitives.
 WhenToUse: Start here when reviewing the ticket, running its smoke suites, adding a retrieval strategy, or deciding which experimental JavaScript contracts are ready to become reusable APIs.
 ---
+
 
 
 
@@ -32,9 +35,9 @@ WhenToUse: Start here when reviewing the ticket, running its smoke suites, addin
 
 ## Overview
 
-This ticket analyzes AgentsView’s transcript retrieval architecture and turns its useful invariants into an executable JavaScript playground. The implementation loads normalized minitrace turns, creates user and assistant-run units, chunks with stable offsets and citations, indexes lexical and deterministic test vectors in Bleve/FAISS, exposes four retrieval modes, manages immutable active generations, and evaluates results against graded unit judgments.
+This ticket analyzes AgentsView’s transcript retrieval architecture and turns its useful invariants into an executable JavaScript playground. The implementation loads normalized minitrace turns, creates user and assistant-run units, chunks with stable offsets and citations, indexes lexical and profile-selected vectors in Bleve/FAISS, exposes four retrieval modes, manages immutable active generations, and evaluates results against graded unit judgments.
 
-The complete baseline runs inside generated xgoja hosts. No custom Go code was needed. The deterministic embedder and tiny judgments are plumbing fixtures, not claims about production semantic quality.
+The complete baseline runs inside generated xgoja hosts. No custom Go code was needed. Persistent builds default to a ticket-local Geppetto/Ollama `nomic-embed-text` profile, while offline tests explicitly select a deterministic fixture. The tiny judgments remain plumbing fixtures, not a production quality benchmark.
 
 ## Key links
 
@@ -56,6 +59,7 @@ Implemented checkpoints:
 - persistent Bleve lexical/semantic search with native chunk RRF and explicit unit RRF;
 - building/active/retired generation manifests with atomic `CURRENT` activation;
 - versioned judgments, precision/recall/hit-rate/MRR/nDCG, JSON reports, and assertions.
+- persisted Geppetto profile/provider/model/dimension identity reused consistently by build, search, and evaluation.
 
 ## Topics
 

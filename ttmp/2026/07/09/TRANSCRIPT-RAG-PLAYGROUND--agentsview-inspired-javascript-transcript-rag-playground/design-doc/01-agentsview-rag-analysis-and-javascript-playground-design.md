@@ -1,7 +1,7 @@
 ---
 Title: AgentsView RAG analysis and JavaScript playground design
 Ticket: TRANSCRIPT-RAG-PLAYGROUND
-Status: active
+Status: complete
 Topics:
     - rag
     - javascript
@@ -19,6 +19,8 @@ RelatedFiles:
       Note: Concrete implementation of the manifest and atomic activation design
     - Path: docs://2026/07/09/TRANSCRIPT-RAG-PLAYGROUND--agentsview-inspired-javascript-transcript-rag-playground/scripts/playground/verbs/lib/evaluation.js
       Note: Concrete implementation of the evaluation schemas and metrics
+    - Path: docs://2026/07/09/TRANSCRIPT-RAG-PLAYGROUND--agentsview-inspired-javascript-transcript-rag-playground/scripts/playground/verbs/lib/embedder-profiles.js
+      Note: Concrete implementation of embedding profile selection, persisted identity, and reopen validation
 ExternalSources: []
 Summary: Evidence-based architecture and intern-facing implementation guide for an xgoja transcript RAG playground composed from go-minitrace, Geppetto embeddings, and goja-bleve search.
 LastUpdated: 2026-07-09T17:53:35.269181839-04:00
@@ -62,7 +64,7 @@ The recommended first implementation is a **JavaScript orchestration library run
 - `goja-bleve` provides persistent or in-memory full-text indexes, vector fields, KNN, and RRF/RSF hybrid search through a fluent JavaScript API.
 - xgoja v2 composes those providers, validates the static import graph, builds a purpose-specific runtime, and exposes jsverb, run, eval, or REPL command surfaces.
 
-This composition was tested in the ticket. A vector-enabled xgoja v2 binary was generated with the minitrace, Geppetto, and Bleve providers; JavaScript loaded a minitrace fixture, reduced eight turns to four conversation units, split them into seven overlapping chunks, indexed deterministic test vectors through FAISS-backed Bleve, and executed a full-text plus KNN RRF query. No custom Go code was required. See `scripts/playground/` and the investigation diary.
+This composition was tested in the ticket. A vector-enabled xgoja v2 binary was generated with the minitrace, Geppetto, and Bleve providers; JavaScript loaded a minitrace fixture, reduced eight turns to four conversation units, split them into seven overlapping chunks, and executed full-text, KNN, and RRF queries through FAISS-backed Bleve. Both an explicit deterministic offline fixture and the real local Ollama `nomic-embed-text` profile passed persistent build, reopen, search, and evaluation. No custom Go code was required. See `scripts/playground/` and the investigation diary.
 
 The most valuable AgentsView ideas to adopt are not its CLI flags or exact SQLite schema. They are its invariants:
 
@@ -86,14 +88,14 @@ Only add a new Go provider after repeated experiments reveal a stable operation 
 
 ### 1.1 Implemented ticket baseline
 
-The ticket now contains a working baseline through retrieval evaluation, not only a proposal. Commit `ff9258d` is the implementation checkpoint described here.
+The ticket now contains a working baseline through retrieval evaluation, not only a proposal. Commits `ff9258d` and `7474f7a` are the evaluation and real-embedding checkpoints described here.
 
 | Area | Implemented and tested | Deliberately deferred |
 |---|---|---|
 | Pipeline contracts | Fluent source/document/chunker/embedder/index composition, canonical JSON plans, SHA-256 fingerprints, structured diagnostics | A packaged public module and generated TypeScript declarations |
 | Transcript representation | Minitrace turn loading, per-turn and AgentsView-style assistant-run units, stable unit/chunk keys, content hashes, rune/byte offsets, anchor citations | Adapter-independent stable turn IDs, tool/thinking policies, streaming corpora |
 | Search | Persistent FAISS-backed Bleve mapping; lexical, semantic, native chunk RRF, and explicit unit RRF | Filters, query-string variants, backend portability |
-| Generations | Fingerprinted directories, manifests, idempotent rebuild reuse, building/active/retired transitions, atomic `CURRENT`, reopen and dimension validation | Multi-writer locks, pruning, rollback command, source deletion reconciliation |
+| Generations | Fingerprinted directories, manifests, idempotent rebuild reuse, building/active/retired transitions, atomic `CURRENT`, persisted embedder identity, reopen/profile-drift validation | Multi-writer locks, pruning, rollback command, source deletion reconciliation |
 | Evaluation | Versioned graded judgments, precision/recall/hit-rate/MRR/nDCG, four-mode reports, fingerprints, automated assertions | Curated production corpus, experiment matrix, latency and citation-validity metrics |
 
 No custom Go code was added. All authored experiments and smoke scripts remain under this ticket’s `scripts/` directory.
@@ -709,7 +711,7 @@ interface Chunker {
 }
 
 interface Embedder {
-  model(): { name: string; dimensions: number };
+  model(): { name: string; dimensions: number; provider: string; profile: string };
   embed(text: string): number[];
   embedBatch(texts: string[]): number[][];
 }
@@ -902,10 +904,13 @@ scripts/playground/dist/transcript-rag-playground-vectors \
   scripts/playground/work/my-generation \
   --chunk-size 120 \
   --chunk-overlap 18 \
+  --embed-profile ollama-nomic-embedding \
   --output json
 ```
 
-The command compiles a `transcript-rag-build-plan/v1`, derives a generation ID from its plan and corpus fingerprints, creates or resumes the Scorch/FAISS index, validates the indexed count, and atomically updates `CURRENT`. The current CLI intentionally uses the deterministic hash embedder so the smoke remains offline; wiring a production Geppetto profile into durable builds is a next experiment, not an implicit default.
+The command resolves the named Geppetto profile, compiles a `transcript-rag-build-plan/v1`, derives a generation ID from its plan and corpus fingerprints, creates or resumes the Scorch/FAISS index, validates the indexed count, and atomically updates `CURRENT`. `ollama-nomic-embedding` is the default and resolves to local Ollama `nomic-embed-text` with 768 dimensions. The plan persists provider, profile slug, model name, and dimensions.
+
+Search and evaluation reconstruct the embedder from that persisted identity. They compare every identity field with the currently resolved profile and stop on drift; they do not accept an override that could query stored vectors with a different model. Offline suites pass `--embed-profile deterministic-hash-smoke-only` explicitly, keeping network/model availability out of contract tests without changing the application default.
 
 ### 8.4 Search the active generation
 
@@ -1086,14 +1091,14 @@ Implement:
 - building/active/retired states;
 - deterministic plan/corpus-derived generation IDs;
 - active-generation reuse and idempotent chunk upsert on resume;
-- validated count and dimension checks;
+- validated count and full embedding-identity checks;
 - atomic `CURRENT` pointer and previous-generation retirement.
 
 Unit revision mirrors, pending selection, content-change re-embedding, stale deletion, writer locks, provider error classification, and bounded embedding concurrency remain. If profiling or crash-safety tests show the boundary is unsafe, move only the necessary lifecycle operations to a new xgoja Go provider.
 
 ### Phase 5: evaluation workbench
 
-Status: deterministic baseline complete; quality-benchmark and experiment-matrix work deferred.
+Status: deterministic-fixture and live-Ollama baselines complete; quality-benchmark and experiment-matrix work deferred.
 
 Implement:
 
@@ -1120,9 +1125,10 @@ The checked-in executable suites are:
 ./scripts/run-vector-playground-smoke.sh
 ./scripts/run-generation-lifecycle-smoke.sh
 ./scripts/run-evaluation-smoke.sh
+./scripts/run-live-ollama-smoke.sh
 ```
 
-Together they prove canonical fingerprints, diagnostics, unit/chunk offsets and citations, pluggable strategies, FAISS vector support, explicit fusion semantics, persistent reopen/reuse/retirement, exact metric contracts, four-mode evaluation, and report assertions. Generated binaries and indexes live under ignored `scripts/playground/dist/` and `scripts/playground/work/` paths.
+Together they prove canonical fingerprints, diagnostics, unit/chunk offsets and citations, pluggable strategies, FAISS vector support, explicit fusion semantics, persistent reopen/reuse/retirement, exact metric contracts, four-mode evaluation, report assertions, and live Geppetto/Ollama profile persistence. The first four are offline; the live suite requires a running Ollama with `nomic-embed-text`. Generated binaries and indexes live under ignored `scripts/playground/dist/` and `scripts/playground/work/` paths.
 
 ### 11.1 Unit tests
 
@@ -1139,8 +1145,9 @@ Together they prove canonical fingerprints, diagnostics, unit/chunk offsets and 
 
 - Build a combined xgoja runtime from local providers.
 - Convert at least one raw Codex/Pi/Claude session through `mt.importer()`.
-- Index with deterministic embeddings and verify stable ordering.
-- Index with a local Ollama embedding profile when explicitly enabled.
+- Index with explicitly selected deterministic embeddings and verify stable ordering.
+- Build with the default local Ollama profile; reopen it for semantic search and evaluation without passing a new profile.
+- Alter a persisted profile identity and assert reopen fails before querying.
 - Reopen a persistent Bleve index.
 - Run lexical, KNN, Bleve-native hybrid, and unit-RRF modes.
 - Fetch context for every returned anchor.
@@ -1179,7 +1186,7 @@ Do not report one aggregate “RAG latency” because it hides the stage that ne
 - **Context:** minitrace, Geppetto, Bleve, and xgoja already expose the required native primitives.
 - **Options considered:** implement a new Go subsystem immediately; orchestrate existing providers in JavaScript; use only ad hoc standalone scripts.
 - **Decision:** build a reusable JavaScript DSL on existing xgoja providers first.
-- **Rationale:** the ticket proves the full offline path works without custom Go, while document/chunk/fusion vocabulary is still experimental.
+- **Rationale:** the ticket proves both offline-fixture and real local-Ollama paths work without custom Go, while document/chunk/fusion vocabulary is still experimental.
 - **Consequences:** iteration is fast and provider responsibilities remain clear; high-throughput incremental lifecycle work may later move to Go.
 - **Status:** accepted and validated by the ticket implementation
 
@@ -1234,9 +1241,9 @@ Do not report one aggregate “RAG latency” because it hides the stage that ne
 
 An intern should treat these as explicit constraints, not hidden bugs:
 
-- The persistent generation commands use the deterministic hash embedder. It validates storage and retrieval mechanics but does not measure semantic model quality.
+- Persistent generation builds default to the local `ollama-nomic-embedding` profile. Offline smokes opt into `deterministic-hash-smoke-only`; those metric values do not measure semantic model quality.
 - Unit keys are deterministic from session ID, kind, and ordinal range; insertion-induced ordinal shifts can change them.
-- Active-open compatibility checks embedding dimensions. A production adapter should also validate provider/model identity and representation version.
+- Active-open compatibility checks the persisted provider, profile slug, model name, and dimensions. A production adapter should additionally pin model artifact/version identity where the provider can expose it.
 - The generation store assumes one writer and relies on an unrestricted host `fs` module. A production wrapper needs a lock/lease and an approved root sandbox.
 - There is no source deletion reconciliation, page-oriented streaming, retention/pruning command, or rollback command.
 - FAISS and CGO are required for the persistent vector host used here.
@@ -1318,7 +1325,7 @@ The ticket answered the architecture questions about composition, identity shape
 4. Should thinking text be embedded, excluded, or indexed in a separate field/strategy?
 5. Should tool calls be embedded as assistant content, separate tool documents, or lexical-only fields?
 6. Is FAISS-backed Bleve acceptable for distribution, or is a pure-Go/sqlite-vec backend required?
-7. Which local embedding profile should be the default for repeatable evaluation?
+7. Which additional local embedding profiles and model artifact/version identifiers should enter the first comparative evaluation matrix?
 8. Does subordinate/sidechain lineage exist uniformly enough in minitrace to reproduce AgentsView ranking, or should it remain an optional classifier?
 9. The two-query `transcript-rag-playground-smoke-v1` dataset proves plumbing only. What curated corpus, query families, negative cases, and adjudication process will define “better” chunking for the first quality milestone?
 10. Single-writer generation management works in JavaScript. What measured build volume, memory pressure, concurrency requirement, or crash-recovery failure should trigger moving a specific lifecycle operation to Go?

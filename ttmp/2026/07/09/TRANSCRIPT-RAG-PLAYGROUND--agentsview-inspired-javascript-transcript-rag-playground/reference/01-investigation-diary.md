@@ -1,7 +1,7 @@
 ---
 Title: Investigation diary
 Ticket: TRANSCRIPT-RAG-PLAYGROUND
-Status: active
+Status: complete
 Topics:
     - rag
     - javascript
@@ -19,6 +19,8 @@ RelatedFiles:
       Note: Reproduces generation reopen, reuse, activation, and retirement checkpoints
     - Path: docs://2026/07/09/TRANSCRIPT-RAG-PLAYGROUND--agentsview-inspired-javascript-transcript-rag-playground/scripts/run-evaluation-smoke.sh
       Note: Reproduces metric, four-mode report, and evaluation assertion checkpoints
+    - Path: docs://2026/07/09/TRANSCRIPT-RAG-PLAYGROUND--agentsview-inspired-javascript-transcript-rag-playground/scripts/run-live-ollama-smoke.sh
+      Note: Reproduces real Geppetto profile resolution, Ollama embedding, persisted reopen, search, and evaluation
 ExternalSources: []
 Summary: Chronological evidence, commands, experiments, failures, and review guidance for the AgentsView-inspired JavaScript transcript RAG playground.
 LastUpdated: 2026-07-09T17:53:35.612763431-04:00
@@ -941,3 +943,134 @@ remarquee cloud ls \
 ```
 
 The actual upload is intentionally executed after this final local state is committed. No document content is changed afterward; the upload and remote verification result belong in the final handoff so the delivered bundle remains byte-current.
+
+## Step 11: Audit the sibling app and make real Ollama embeddings the persistent default
+
+I compared this playground with the sibling `../2026-07-09--transcript-rag` application, then implemented the three follow-up tasks: add a self-contained Ollama profile, expose it through `--embed-profile`, and make build, search, and evaluation use one persisted embedding identity.
+
+### Prompt context
+
+**User prompts (verbatim):** “so do we have a real app i can test this with?”, “look at @../2026-07-09--transcript-rag and check how it does embedding and what JS it uses and all”, and “ok, 1 . 2. 3”
+
+**Assistant interpretation:** Inspect the sibling implementation as evidence, preserve the stronger lifecycle/search/evaluation pieces in this ticket, then implement the three recommended embedding-profile changes as separate checkpoints with a live application test.
+
+**Inferred user intent:** The playground must stop being merely a deterministic vector plumbing demo. It should be a real testable JavaScript application using local semantic embeddings, while remaining reproducible and safe against model/profile mismatches.
+
+### Sibling application findings
+
+The sibling application is a real xgoja CLI. Its JavaScript is split into:
+
+- `../2026-07-09--transcript-rag/scripts/config.js` for constants and paths;
+- `scripts/units.js` and `scripts/chunks.js` for representation;
+- `scripts/db.js` for SQLite storage;
+- `scripts/build-index.js` for Geppetto/Ollama embedding and vector persistence;
+- `scripts/search.js` for brute-force cosine search;
+- `scripts/ask.js` for Gemma 3 answer generation;
+- `bin/rag` for the shell-facing command wrapper.
+
+Its build path resolves the Geppetto profile `ollama-nomic-embedding`, calls the JavaScript embedding API, writes 768-dimensional `nomic-embed-text` vectors as SQLite BLOBs, and searches by loading vectors and computing cosine similarity in JavaScript. This proved that the same local Geppetto/Ollama route was viable here.
+
+The comparison also exposed boundaries that should not be copied:
+
+- the profile came from `~/.config/pinocchio/profiles.yaml`, so a fresh checkout was not self-contained;
+- the stored rows did not guard profile/model/dimension compatibility on reopen;
+- changed or deleted source chunks were not reconciled, so stale vectors could survive;
+- vector search was a full JavaScript scan rather than the ticket's persistent Scorch/FAISS path;
+- an untracked Bleve experiment only proved lexical overlap and did not assert a pure-vector result;
+- declared Geppetto cache fields were not effective runtime caching fields in the inspected configuration path.
+
+I therefore reused the embedding-profile idea but retained this ticket's immutable generation manifests, Scorch/FAISS index, explicit unit-level fusion, and evaluation reports.
+
+### What I changed
+
+1. Added `ollama-nomic-embedding` to `scripts/playground/profiles.yaml`. It targets `http://127.0.0.1:11434`, uses `nomic-embed-text`, and declares 768 dimensions. The generated xgoja hosts load this ticket-local registry and select that profile by default.
+2. Added `--embed-profile` to `playground generations build`. Its default is `ollama-nomic-embedding`; `deterministic-hash-smoke-only` is a deliberately conspicuous special profile used only by offline scripts.
+3. Added `scripts/playground/verbs/lib/embedder-profiles.js`. It resolves Geppetto settings at build time and wraps every embedder with a serializable identity:
+
+```json
+{
+  "provider": "geppetto",
+  "profile": "ollama-nomic-embedding",
+  "name": "nomic-embed-text",
+  "dimensions": 768
+}
+```
+
+4. Stored that identity in the canonical build plan and therefore in the immutable generation manifest and plan fingerprint.
+5. Changed generation search and evaluation to call `fromSpec(manifest.plan.embedder)`. Reopen resolves the stored profile and compares provider, profile, model name, and dimensions before touching the index.
+6. Added the embedder identity to evaluation reports so a result can be attributed without opening the generation directory separately.
+7. Kept offline lifecycle and evaluation suites deterministic by passing `--embed-profile deterministic-hash-smoke-only` explicitly.
+8. Added `scripts/run-live-ollama-smoke.sh`, which verifies the installed model, builds the generated vector host, performs a default-profile generation build, asserts manifest identity, tampers with the stored dimensions to prove drift rejection, restores the manifest, runs semantic and unit-RRF searches, evaluates all four modes, checks report attribution, and verifies the saved report.
+
+### Runtime flow
+
+```text
+generation build --embed-profile P
+              │
+              ▼
+Geppetto registry resolves P ──► model/provider/dimensions
+              │
+              ├─► embed chunks ─► Scorch/FAISS index
+              │
+              └─► canonical plan ─► manifest + plan fingerprint
+
+search / evaluation
+       │
+       ▼
+read active manifest ─► resolve stored P ─► compare all identity fields
+                                                │
+                              mismatch ─────────┴─► stop
+                              match ──────────────► embed query and search
+```
+
+This asymmetry is intentional: the build command chooses a profile, while readers inherit it. Allowing a reader-side override would make it easy to compare vectors from incompatible spaces.
+
+### What worked
+
+- The ticket-local profile resolved without sending an embedding request and reported `nomic-embed-text` with 768 dimensions.
+- `ollama list` confirmed `nomic-embed-text:latest` was installed.
+- The live smoke built a seven-chunk persistent generation with the default profile, reopened it for two query modes, and produced a four-mode evaluation report.
+- The live unit-RRF evaluation returned mean precision@3 near `0.6667`, recall `1.0`, hit rate `1.0`, MRR `1.0`, and nDCG `1.0` on the tiny plumbing fixture. These numbers prove end-to-end semantic participation, not general retrieval quality.
+- The base, vector, lifecycle, and evaluation offline suites still passed. Their manifests now state `provider: deterministic` and `profile: deterministic-hash-smoke-only`, making fixture use visible rather than implicit.
+- No custom Go code was required.
+
+### What did not work
+
+The first generated-host regression failed with a misleading error:
+
+```text
+Error: unknown flag: --chunk-size
+```
+
+I had used `default: embedderProfiles.DEFAULT_PROFILE` in jsverb metadata. The jsverb scanner accepts literal metadata values, not a JavaScript `member_expression`; command registration stopped before the generation leaf was complete. Replacing the default with the literal string `"ollama-nomic-embedding"` restored the command tree. The runtime constant remains useful inside ordinary JavaScript, but scanner-readable metadata must remain static.
+
+Later, I invoked `./scripts/run-vector-playground-smoke.sh` from the repository root and received:
+
+```text
+zsh:1: no such file or directory: ./scripts/run-vector-playground-smoke.sh
+```
+
+All ticket experiments intentionally live under the ticket's `scripts/` directory. Running the same command from the ticket directory passed. This was an invocation-path error, not a missing test.
+
+### What I learned
+
+- “Use a real model” is incomplete unless the model identity is part of the generation contract and checked on every reopen.
+- A profile slug is operationally convenient, but the manifest must also preserve the resolved provider, model name, and vector dimensions. A future provider artifact digest/version would make the identity stronger still.
+- Offline fixtures should be explicit profile choices. Hiding a hash embedder behind the application default makes a demo look more semantically meaningful than it is.
+- Generated jsverb metadata is a restricted static language even though the verb implementation is JavaScript; use literals in metadata declarations.
+- The sibling's simple SQLite/cosine implementation is valuable as a legible reference, while this ticket's generation lifecycle and Scorch search are the safer base for repeated experiments.
+
+### Review instructions
+
+- Review `scripts/playground/profiles.yaml` for endpoint, model, and dimension truth.
+- Review `scripts/playground/verbs/lib/embedder-profiles.js` for identity wrapping and strict `fromSpec` comparison.
+- Review `scripts/playground/verbs/generations.js` to confirm only build accepts `--embed-profile` and readers use the active manifest.
+- Review `scripts/playground/verbs/evaluation.js` to confirm reports include the persisted identity.
+- Run the four offline smoke scripts, then run `./scripts/run-live-ollama-smoke.sh` with Ollama available.
+- Inspect the active `manifest.json` and evaluation report; both must identify `geppetto`, `ollama-nomic-embedding`, `nomic-embed-text`, and 768 dimensions.
+
+### Commits
+
+- `c2b70e7` — `Add self-contained Ollama embedding profile`
+- `7474f7a` — `Use persisted Geppetto embedding profiles`
+- `bd27ad7` — `Test embedding identity drift rejection`
