@@ -1,7 +1,7 @@
 ---
 Title: AgentsView-inspired JavaScript transcript RAG playground
 Ticket: TRANSCRIPT-RAG-PLAYGROUND
-Status: complete
+Status: active
 Topics:
     - rag
     - javascript
@@ -21,10 +21,11 @@ RelatedFiles:
       Note: Versioned judgments and retrieval metric implementation
 ExternalSources: []
 Summary: Working JavaScript-first transcript RAG playground and intern guide derived from AgentsView, composed from go-minitrace, Geppetto, goja-bleve, and xgoja without custom Go.
-LastUpdated: 2026-07-09T17:41:50.088199985-04:00
+LastUpdated: 2026-07-09T17:53:34.871762594-04:00
 WhatFor: Understand, run, evaluate, and extend the ticket's transcript unit, chunking, embedding, search, generation, and retrieval-evaluation primitives.
 WhenToUse: Start here when reviewing the ticket, running its smoke suites, adding a retrieval strategy, or deciding which experimental JavaScript contracts are ready to become reusable APIs.
 ---
+
 
 
 # AgentsView-inspired JavaScript transcript RAG playground
