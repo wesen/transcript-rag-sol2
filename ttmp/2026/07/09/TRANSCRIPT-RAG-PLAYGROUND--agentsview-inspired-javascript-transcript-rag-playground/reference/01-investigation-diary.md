@@ -544,3 +544,102 @@ Representative stable identities:
 unit:v1/assistant-run/transcript-rag-playground-sample/2-5
 unit:v1/assistant-run/transcript-rag-playground-sample/2-5/chunk/1
 ```
+
+**Commit (implementation):** `bf69e4c` — `Implement stable transcript RAG contracts`
+
+## Step 7: Implement explicit Bleve retrieval modes and unit-level fusion
+
+I extracted Bleve indexing/searching from the demo verb into a reusable adapter. The adapter exposes four deliberately named retrieval modes: `lexical`, `semantic`, `native-rrf`, and `unit-rrf`. The distinction is important because Bleve-native RRF fuses chunk documents, whereas the AgentsView-compatible path collapses each component ranking to conversation units before computing RRF.
+
+### Prompt Context
+
+**User prompt (verbatim):** (see Step 6)
+
+**Assistant interpretation:** Continue with the next independent implementation task, validate it against real FAISS/Bleve behavior, document failures precisely, and commit only after the full retrieval smoke passes.
+
+**Inferred user intent:** Make retrieval experiments comparable and inspectable rather than hiding different semantics behind a generic “hybrid” label.
+
+### What I did
+
+- Added `scripts/playground/verbs/lib/bleve-rag.js` as the reusable Bleve adapter.
+- Centralized field mappings, batch embedding/indexing, stored citation fields, hit normalization, unit collapse, and search-mode dispatch.
+- Implemented separate lexical and semantic searches for the explicit unit-level path.
+- Implemented JavaScript RRF after per-component unit collapse.
+- Preserved lexical and semantic ranks, raw scores, and representative chunk keys in each result’s `components` object.
+- Retained Bleve-native chunk-level RRF as the explicitly named `native-rrf` comparison mode.
+- Added configurable overfetch and RRF rank constant values.
+- Added `vector-tests fusion-tests`, a synthetic golden test with duplicate chunks and asymmetric ranks.
+- Changed vector storage from `bleve.memory()` to an explicit persistent Scorch path, ignored ticket-local smoke indexes under `playground/work/`, and made the smoke clean them up with a shell trap.
+- Added a guard that treats zero semantic candidates from a nonempty vector index as a storage/configuration failure.
+- Extended the vector smoke to execute both `unit-rrf` and `native-rrf` against real FAISS indexes.
+
+### Why
+
+- Chunk-level fusion can over-reward a unit that happens to produce many chunks; unit-level fusion compares the intended retrieval object.
+- Component evidence makes ranking changes explainable and lets evaluation distinguish a lexical win from a semantic win.
+- Overfetch must happen before unit collapse or repeated chunks can leave fewer than the requested number of units.
+- Persistent Scorch storage is required for actual FAISS vector indexing in the current goja-bleve implementation.
+
+### What worked
+
+- The final unit-level smoke returned three unit-unique hits, three lexical candidates, and seven semantic candidates.
+- Each fused hit retained both lexical and semantic component rank/score data when present.
+- The pure fusion test proved duplicate chunks collapse before fusion and verified deterministic ordering.
+- The native-RRF comparison path returned three unit-collapsed hits from the same seven-chunk corpus.
+- Ticket-local indexes were removed when the smoke exited.
+
+### What didn't work
+
+- The first refactor run failed its synthetic assertion:
+
+```text
+Error: Error: RRF score did not reflect component ranks at assert (/vector_selftest.js:14:25(6))
+```
+
+  The fixture had accidentally assigned symmetric rank pairs: A had ranks 1 and 3 while B had ranks 3 and 1. Their reciprocal-rank sums were exactly equal. I inserted a fourth lexical candidate so B’s lexical rank became 4; the test now measures a real ordering difference.
+
+- The same run reported `semantic: 0`. Adding the documented `.knnOperator("or")` was necessary but not sufficient. A direct semantic-only command still returned an empty list.
+- Source inspection showed that goja-bleve’s KNN tests and vector jsverbs use `bleve.create(path)`, while `bleve.memory()` uses Bleve’s text-only in-memory index. Switching the adapter to an explicit persistent Scorch path produced seven semantic candidates and fixed the real vector path.
+
+### What I learned
+
+- `bleve.vectorSupport === true` describes the compiled binary; it does not guarantee that a particular storage backend created a vector-capable index.
+- A hybrid result can look plausible when only its lexical leg is active. Component-count assertions are necessary to prove semantic retrieval actually ran.
+- Keeping native and unit RRF side by side is useful: they produced a different ordering for the first two units on the fixture.
+
+### What was tricky to build
+
+- Raw lexical and cosine scores are incomparable, so the unit-level algorithm retains them for explanation but fuses only ranks.
+- The representative chunk must be selected without discarding the other component’s evidence. The adapter chooses the representative from the better component rank and stores both component records.
+- A persistent vector index requires lifecycle ownership. For this task the caller supplies a new path; activation/reopen semantics are deliberately deferred to the next task rather than hidden in the adapter.
+
+### What warrants a second pair of eyes
+
+- Review whether the representative chunk tie-break should prefer lexical, semantic, or the chunk closest to the final unit score.
+- Review the default overfetch formula `max(limit * 4, 200)` for large corpora.
+- Confirm that raw component scores should remain in the public result or move under an optional explanation flag.
+
+### What should be done in the future
+
+- Add filters and query-string/exact-term lexical variants.
+- Add persistent reopen support after generation manifests own index creation.
+- Add evaluation queries that demonstrate the practical difference between native and unit RRF.
+
+### Code review instructions
+
+- Review `scripts/playground/verbs/lib/bleve-rag.js`, especially `collapseByUnit`, `fuseUnitRrf`, and `search`.
+- Review `scripts/playground/verbs/vector_selftest.js` for the golden rank fixture.
+- Run `scripts/run-vector-playground-smoke.sh` on a FAISS-capable machine.
+- Verify unit-RRF reports nonzero lexical and semantic component counts and native-RRF also returns hits.
+
+### Technical details
+
+The explicit unit path is:
+
+```text
+lexical chunk ranking  ── collapse by unit ──┐
+                                             ├─ RRF by unit key ─ normalize hit
+semantic chunk ranking ─ collapse by unit ──┘
+```
+
+The final smoke used rank constant 60, requested overfetch 20, bounded it to the seven indexed chunks, and returned three units.
