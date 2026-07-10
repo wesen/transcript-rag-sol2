@@ -4,8 +4,8 @@
 
 - [x] Freeze the replacement pipeline contract and record the no-backwards-compatibility decision <!-- t:4d9x -->
 - [x] Vendor or otherwise expose the unmerged goja-text chunking module in the generated playground host <!-- t:djmp -->
-- [ ] Replace rune-window chunking with a goja-text source-preserving chunker adapter <!-- t:yjja -->
-- [ ] Define representation records, provenance, schemas, and deterministic identities <!-- t:is1z -->
+- [x] Replace rune-window chunking with a goja-text source-preserving chunker adapter <!-- t:yjja -->
+- [x] Define representation records, provenance, schemas, and deterministic identities <!-- t:is1z -->
 - [ ] Implement structured summary and synthetic-question generation through Geppetto JavaScript <!-- t:289h -->
 - [ ] Implement content-addressed representation caching and extend generation fingerprints <!-- t:17wl -->
 - [ ] Replace the Bleve schema with multi-representation records and independent retrieval channels <!-- t:aew2 -->

@@ -2,7 +2,7 @@ const rag = require("./lib/rag");
 
 __package__({
   name: "rag-tests",
-  short: "Run deterministic contract tests for the transcript RAG JavaScript DSL",
+  short: "Run deterministic v2 contract tests for transcript representations",
 });
 
 function assert(condition, message) {
@@ -31,59 +31,93 @@ function contractTests() {
 
   const rows = [
     { session_id: "unicode/session", turn_index: 1, role: "user", content: "Explain café ☕" },
-    { session_id: "unicode/session", turn_index: 2, role: "assistant", content: "First answer." },
+    { session_id: "unicode/session", turn_index: 2, role: "assistant", content: "The build failed in api.js.\n\nWe decided to update the vector mapping." },
     { session_id: "unicode/session", turn_index: 3, role: "tool", content: "tool payload" },
-    { session_id: "unicode/session", turn_index: 4, role: "assistant", content: "Then verify 🧪." },
+    { session_id: "unicode/session", turn_index: 4, role: "assistant", content: "Then run the verification 🧪." },
   ];
-  const builder = rag.pipeline()
+  const representations = rag.representations.compose(
+    rag.representations.raw(),
+    rag.representations.generated(rag.representations.fixtureSummarizer({ questionCount: 2 })),
+  );
+  const builder = rag.experiment()
     .source(rag.sources.rows(rows, { id: "selftest" }))
-    .documents(rag.documents.agentsViewRuns())
-    .chunker(rag.chunkers.runes({ size: 14, overlap: 3 }));
+    .units(rag.units.agentsViewRuns())
+    .chunks(rag.chunks.gojaTextRecursive({ maxRunes: 36, overlapSpans: 0 }))
+    .representations(representations);
   const snapshot = builder.inspect();
 
-  check("structured-validation", () => {
-    const invalid = rag.pipeline().validate({ requireSearch: true });
-    assert(!invalid.valid, "empty search pipeline unexpectedly validated");
-    assert(invalid.errors.length === 5, `expected five missing-component errors, got ${invalid.errors.length}`);
+  check("hard-cut-v2-validation", () => {
+    const invalid = rag.experiment().validate({ requireSearch: true });
+    assert(!invalid.valid, "empty search experiment unexpectedly validated");
+    assert(invalid.errors.length === 7, `expected seven missing-component errors, got ${invalid.errors.length}`);
     const valid = builder.validate();
-    assert(valid.valid && valid.plan.fingerprint.startsWith("sha256:"), "valid pipeline lacked a fingerprint");
+    assert(valid.valid, "complete inspect experiment did not validate");
+    assert(valid.plan.schema === "transcript-rag-plan/v2", `unexpected schema ${valid.plan.schema}`);
+    assert(typeof rag.pipeline === "undefined", "removed v1 pipeline export still exists");
   });
 
   check("agentsview-unit-shape", () => {
     assert(snapshot.unitCount === 2, `expected two units, got ${snapshot.unitCount}`);
     assert(snapshot.units[1].members.length === 2, "tool row should not split or join the assistant run");
-    assert(snapshot.units[1].content === "First answer.\n\nThen verify 🧪.", "assistant members were joined incorrectly");
     assert(snapshot.units[1].key.includes("unicode%2Fsession"), "session key part was not escaped");
   });
 
-  check("member-rune-and-byte-offsets", () => {
-    const assistant = snapshot.units[1];
-    const second = assistant.members[1];
-    assert(second.runeStart === Array.from("First answer.\n\n").length, "member rune start is wrong");
-    assert(second.byteEnd === rag.utilities.utf8ByteLength(assistant.content), "member byte end is wrong");
-    assert(second.byteEnd > second.runeEnd, "unicode test did not distinguish byte and rune offsets");
-  });
-
-  check("chunk-anchor-and-citation", () => {
-    const assistantChunks = snapshot.chunks.filter(chunk => chunk.kind === "assistant-run");
-    assert(assistantChunks.length >= 2, "fixture did not create overlapping assistant chunks");
-    for (const chunk of assistantChunks) {
-      assert(chunk.byteEnd >= chunk.runeEnd, "chunk byte offset is smaller than its rune offset");
-      assert(chunk.memberOrdinals.includes(chunk.anchorOrdinal), "anchor is not an intersecting member");
-      assert(chunk.citation.anchorOrdinal === chunk.anchorOrdinal, "citation anchor differs from chunk anchor");
-      assert(chunk.contentHash.startsWith("sha256:"), "chunk lacks a content hash");
+  check("goja-text-exact-ranges", () => {
+    assert(snapshot.chunkStrategy.name === "goja-text-recursive-v1", "goja-text chunker was not planned");
+    assert(snapshot.chunks.length > snapshot.units.length, "fixture did not exercise recursive splitting");
+    for (const chunk of snapshot.chunks) {
+      const unit = snapshot.units.find(item => item.key === chunk.unitKey);
+      const byteSlice = rag.utilities.utf8ByteLength(Array.from(unit.content).slice(0, chunk.runeStart).join(""));
+      assert(chunk.schema === "transcript-rag-source-chunk/v2", "source chunk schema is not v2");
+      assert(Array.from(unit.content).slice(chunk.runeStart, chunk.runeEnd).join("") === chunk.text, "rune slice differs from chunk text");
+      assert(byteSlice === chunk.byteStart, "byte start does not correspond to rune start");
+      assert(chunk.textHash.startsWith("sha256:"), "source chunk lacks a text hash");
     }
   });
 
-  check("strategy-is-pluggable", () => {
-    const turns = rag.pipeline()
-      .source(rag.sources.rows(rows))
-      .documents(rag.documents.turns())
-      .chunker(rag.chunkers.whole())
-      .inspect();
-    assert(turns.unitCount === 3, `expected three user/assistant turn units, got ${turns.unitCount}`);
-    assert(turns.chunkCount === turns.unitCount, "whole-unit chunker should emit one chunk per unit");
-    assert(turns.plan.fingerprint !== snapshot.plan.fingerprint, "strategy change did not alter plan fingerprint");
+  check("representation-parent-and-shape", () => {
+    const parents = new Set(snapshot.chunks.map(chunk => chunk.key));
+    const counts = snapshot.representations.reduce((value, item) => {
+      assert(parents.has(item.parentChunkKey), `missing parent ${item.parentChunkKey}`);
+      assert(item.schema === "transcript-rag-representation/v2", "representation schema is not v2");
+      assert(item.evidence === (item.kind === "raw"), "evidence flag differs from representation kind");
+      value[item.kind] = (value[item.kind] || 0) + 1;
+      return value;
+    }, {});
+    assert(counts.raw === snapshot.chunkCount, "expected one raw representation per chunk");
+    assert(counts.summary === snapshot.chunkCount, "expected one summary representation per chunk");
+    assert(counts.question === snapshot.chunkCount * 2, "expected two question representations per chunk");
+  });
+
+  check("summary-schema-rejection", () => {
+    let failed = false;
+    try {
+      rag.representations.validateSummary({ schema: "wrong" });
+    } catch (error) {
+      failed = String(error).includes("transcript-rag-summary/v1");
+    }
+    assert(failed, "invalid summary schema was accepted");
+  });
+
+  check("parent-rrf-hydrates-raw-evidence", () => {
+    const built = rag.experiment()
+      .source(rag.sources.rows(rows, { id: "search-selftest" }))
+      .units(rag.units.agentsViewRuns())
+      .chunks(rag.chunks.gojaTextRecursive({ maxRunes: 60, overlapSpans: 0 }))
+      .representations(representations)
+      .embedding(rag.embeddings.hash({ dimensions: 32 }))
+      .storage(rag.storage.memory())
+      .retrieval(rag.retrieval.parentRrf({
+        channels: ["raw.vector", "summary.vector", "question.vector"],
+        collapse: "chunk",
+      }))
+      .build();
+    const hits = built.search("Which vector mapping decision was made?", { limit: 3 });
+    assert(hits.length > 0, "search returned no hydrated results");
+    for (const hit of hits) {
+      assert(hit.evidence.schema === "transcript-rag-source-chunk/v2", "hit evidence is not a source chunk");
+      assert(Object.keys(hit.components).length > 0, "hit lacks channel diagnostics");
+    }
   });
 
   return {
@@ -93,10 +127,11 @@ function contractTests() {
     corpusFingerprint: snapshot.corpusFingerprint,
     unitCount: snapshot.unitCount,
     chunkCount: snapshot.chunkCount,
+    representationCount: snapshot.representationCount,
   };
 }
 
 __verb__("contractTests", {
   name: "contract-tests",
-  short: "Validate fingerprints, diagnostics, identities, offsets, anchors, and strategies",
+  short: "Validate v2 plans, goja-text ranges, representations, fusion, and evidence hydration",
 });

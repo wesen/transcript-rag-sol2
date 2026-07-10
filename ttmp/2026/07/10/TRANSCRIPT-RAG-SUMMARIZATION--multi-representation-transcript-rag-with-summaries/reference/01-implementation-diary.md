@@ -13,6 +13,10 @@ Owners: []
 RelatedFiles:
     - Path: repo://ttmp/2026/07/10/TRANSCRIPT-RAG-SUMMARIZATION--multi-representation-transcript-rag-with-summaries/design-doc/01-summarization-representation-architecture-and-implementation-guide.md
       Note: Binding architecture and implementation sequence created in Step 1
+    - Path: repo://ttmp/2026/07/10/TRANSCRIPT-RAG-SUMMARIZATION--multi-representation-transcript-rag-with-summaries/scripts/playground/verbs/lib/rag.js
+      Note: Hard-cut v2 experiment, goja-text source chunks, representation records, memory retrieval, parent RRF, and hydration
+    - Path: repo://ttmp/2026/07/10/TRANSCRIPT-RAG-SUMMARIZATION--multi-representation-transcript-rag-with-summaries/scripts/playground/verbs/selftest.js
+      Note: Offline v2 contract and invariant coverage
     - Path: repo://ttmp/2026/07/10/TRANSCRIPT-RAG-SUMMARIZATION--multi-representation-transcript-rag-with-summaries/scripts/playground/xgoja-vectors.yaml
       Note: Vector generated host registers the same chunking provider and local revision
     - Path: repo://ttmp/2026/07/10/TRANSCRIPT-RAG-SUMMARIZATION--multi-representation-transcript-rag-with-summaries/scripts/playground/xgoja.yaml
@@ -23,6 +27,7 @@ LastUpdated: 2026-07-10T16:54:30.9864225-04:00
 WhatFor: Preserve the exact implementation sequence, decisions, commands, failures, validation evidence, and commit boundaries for this ticket.
 WhenToUse: Read before resuming work and update immediately after each research, implementation, debugging, or validation step.
 ---
+
 
 
 
@@ -132,6 +137,8 @@ Both generated-host specifications now register the goja-text provider from the 
 
 **Inferred user intent:** End with a runnable experiment rather than a design-only ticket, while making progress and review history recoverable.
 
+**Commit (code and documentation):** `ef6f819d5506f63d71d9cc61450de9ed3ce24fe6` — "Scaffold transcript RAG representation playground"
+
 ### What I did
 
 - Mechanically copied the baseline `scripts/playground` tree and five smoke wrappers into the new ticket.
@@ -193,6 +200,88 @@ xgoja doctor -f xgoja-vectors.yaml
 xgoja build -f xgoja.yaml --output dist/transcript-rag-representations \
   --xgoja-replace /home/manuel/code/wesen/go-go-golems/go-go-goja
 ./dist/transcript-rag-representations playground rag-tests contract-tests --output json
+```
+
+## Step 3: Hard-cut the v2 pipeline and source-preserving representations
+
+This step replaced the inherited v1 builder and rune-window chunker. The application now uses goja-text recursive chunking, creates immutable source chunks with exact byte and rune coordinates, materializes raw, structured-summary, and synthetic-question representations, and performs parent-aware in-memory fusion with raw evidence hydration.
+
+The normal generated host compiles and its complete smoke script passes. On the sample corpus, the configured chunker emits seven source chunks and the fixture generator emits 28 representations: seven raw, seven summary, and fourteen question records.
+
+### Prompt Context
+
+**User prompt (verbatim):** (same as Step 2)
+
+**Assistant interpretation:** Implement the first coherent v2 application slice and commit it after offline validation.
+
+**Inferred user intent:** Make the designed architecture executable early, including a real command that can be tested before live providers and persistent indexes are added.
+
+### What I did
+
+- Removed the exported `pipeline` contract and introduced `experiment` with `units`, `chunks`, `representations`, `embedding`, `storage`, and `retrieval` stages.
+- Added `transcript-rag-plan/v2`, `transcript-rag-source-chunk/v2`, and `transcript-rag-representation/v2` records.
+- Replaced rune windows with `chunking.recursive` and exact Go-backed ranges.
+- Added raw representations, validated structured-summary records, deterministic rendering, fixture summaries, and independent question records.
+- Added a memory representation index and RRF across named vector channels with per-channel parent deduplication.
+- Added raw source hydration and component diagnostics to final results.
+- Rewrote CLI flags and offline contract tests without v1 aliases.
+
+### Why
+
+- This is the minimal vertical slice that proves the new conceptual model before persistent storage or live generation adds complexity.
+- A deterministic fixture summarizer permits reliable offline tests of schemas, multiplicity, fusion, and citations.
+- Hard-cut names prevent a chunk index from being mistaken for a representation index.
+
+### What worked
+
+- Eight offline contract checks pass, including explicit proof that `rag.pipeline` is absent.
+- Every source chunk passes exact source slicing checks.
+- Each source chunk produces one raw, one summary, and two question records in the fixture setup.
+- Search results expose all three component channels and hydrate a `transcript-rag-source-chunk/v2` record.
+- `01-run-playground-smoke.sh` builds the host, inspects, searches, checks an embedding profile, and passes contracts.
+
+### What didn't work
+
+- No command failed in this step.
+- A 120-rune fallback split the word `reciprocal` into `rec` and `iprocal` in one sample chunk. The result is source-correct but demonstrates that the final rune fallback can reduce semantic quality when no finer natural boundary fits. This is an experiment variable, not a range bug.
+
+### What I learned
+
+- goja-text can preserve paragraph boundaries for most transcript passages and fall back deterministically only for oversized spans.
+- Independent question records need channel-local parent collapse before RRF; otherwise question count becomes an unintended score multiplier.
+- Hydration can remain a simple parent-key lookup in memory, which establishes the contract for persistent storage.
+
+### What was tricky to build
+
+- goja-text results expose PascalCase fields while the rest of the JavaScript model uses lower camel case. Conversion is centralized at `sourceChunk`.
+- Chunk byte coordinates are relative to a unit, not the entire minitrace file. Citations therefore remain transcript-turn based while byte/rune ranges remain unit-source based.
+- JavaScript string slicing uses UTF-16 code units. Tests use `Array.from` before slicing by rune offsets.
+
+### What warrants a second pair of eyes
+
+- Review source-chunk keys: they use a digest of unit identity plus chunk ordinal. Confirm chunk strategy is sufficiently represented by generation identity rather than the record key itself.
+- Review whether questions should be one record each; this is necessary for independent ranking but affects index size.
+- Inspect the fixture summarizer only as test infrastructure; it is extractive and not evidence for summary quality.
+
+### What should be done in the future
+
+- Add Geppetto structured generation and content-addressed caching.
+- Replace in-memory storage with a multi-representation Bleve mapping.
+- Measure rune fallback fragmentation and compare token-weighted packing if a tokenizer is available.
+
+### Code review instructions
+
+- Start at `verbs/lib/rag.js`: `sourceChunk`, `gojaTextRecursive`, representation factories, `parentRrf`, and `experiment`.
+- Review `verbs/selftest.js` for binding invariants.
+- Run `scripts/01-run-playground-smoke.sh`.
+
+### Technical details
+
+```text
+./dist/transcript-rag-representations playground rag inspect fixtures/sample.minitrace.json \
+  --max-runes 120 --overlap-spans 1 --output json
+./dist/transcript-rag-representations playground rag search fixtures/sample.minitrace.json \
+  "Which tool failure was fixed?" --max-runes 120 --overlap-spans 1 --limit 3 --output json
 ```
 
 ## Diary update protocol

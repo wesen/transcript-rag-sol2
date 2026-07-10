@@ -1,5 +1,6 @@
 const mt = require("minitrace");
 const gp = require("geppetto");
+const textChunking = require("chunking");
 
 const UNIT_SEPARATOR = "\n\n";
 
@@ -257,16 +258,24 @@ function individualTurns() {
   };
 }
 
-function chunkFromRange(unit, runes, byteOffsets, start, end, index, chunkerName) {
+function sourceChunk(unit, packed, index, chunkingSpec) {
+  const start = Number(packed.StartRune);
+  const end = Number(packed.EndRune);
+  const byteStart = Number(packed.StartByte);
+  const byteEnd = Number(packed.EndByte);
   const intersecting = unit.members.filter(member => member.runeStart < end && member.runeEnd > start);
-  const center = start + (end - start) / 2;
+  const center = start + ((end - start) / 2);
   const anchor = intersecting.reduce((best, member) => {
     const distance = Math.abs((member.runeStart + member.runeEnd) / 2 - center);
     return !best || distance < best.distance ? { member, distance } : best;
   }, null);
-  const content = runes.slice(start, end).join("");
+  const text = String(packed.Text);
+  const expected = Array.from(unit.content).slice(start, end).join("");
+  if (text !== expected) throw new Error(`goja-text chunk ${index} does not match unit source range`);
+  const textHash = `sha256:${sha256(text)}`;
   return {
-    key: `${unit.key}/chunk/${index}`,
+    schema: "transcript-rag-source-chunk/v2",
+    key: `chunk:v2/${sha256(unit.key).slice(0, 24)}/${index}`,
     unitKey: unit.key,
     sessionId: unit.sessionId,
     kind: unit.kind,
@@ -275,13 +284,16 @@ function chunkFromRange(unit, runes, byteOffsets, start, end, index, chunkerName
     memberOrdinals: intersecting.map(member => member.ordinal),
     anchorOrdinal: anchor ? anchor.member.ordinal : unit.ordinalStart,
     chunkIndex: index,
-    chunker: chunkerName,
     runeStart: start,
     runeEnd: end,
-    byteStart: byteOffsets[start],
-    byteEnd: byteOffsets[end],
-    content,
-    contentHash: `sha256:${sha256(content)}`,
+    byteStart,
+    byteEnd,
+    text,
+    textHash,
+    headingPath: Array.from(packed.HeadingPath || []),
+    level: String(packed.Level || ""),
+    oversized: Boolean(packed.Oversized),
+    chunking: { name: "goja-text-recursive-v1", spec: chunkingSpec },
     citation: {
       sessionId: unit.sessionId,
       ordinalStart: intersecting.length > 0 ? intersecting[0].ordinal : unit.ordinalStart,
@@ -291,49 +303,144 @@ function chunkFromRange(unit, runes, byteOffsets, start, end, index, chunkerName
   };
 }
 
-function chunkUnit(unit, ranges, chunkerName) {
-  const runes = Array.from(unit.content);
-  const byteOffsets = [0];
-  for (const rune of runes) byteOffsets.push(byteOffsets[byteOffsets.length - 1] + utf8ByteLength(rune));
-  return ranges.map((range, index) => chunkFromRange(unit, runes, byteOffsets, range.start, range.end, index, chunkerName));
-}
-
-function runeChunks(options) {
-  const size = Number(options?.size || 8192);
-  const overlap = Number(options?.overlap ?? Math.floor(size * 0.15));
-  requirePositiveInteger(size, "chunk size");
-  if (!Number.isInteger(overlap) || overlap < 0 || overlap >= size) {
-    throw new Error("chunk overlap must be an integer in [0, size)");
+function gojaTextRecursive(options) {
+  const maxRunes = Number(options?.maxRunes || 8192);
+  const overlapSpans = Number(options?.overlapSpans || 0);
+  requirePositiveInteger(maxRunes, "maxRunes");
+  if (!Number.isInteger(overlapSpans) || overlapSpans < 0) {
+    throw new Error("overlapSpans must be a nonnegative integer");
   }
+  const levels = Array.from(options?.levels || ["markdownSections", "markdownBlocks", "paragraphs", "lines", "runes"]);
+  const atomic = Array.from(options?.atomic || ["fencedCodeBlock", "codeBlock", "htmlBlock"]);
+  const config = { maxRunes, overlapSpans, levels, atomic };
   return {
-    name: "rune-window-v1",
-    describe: () => ({ name: "rune-window-v1", size, overlap }),
+    name: "goja-text-recursive-v1",
+    describe: () => ({ name: "goja-text-recursive-v1", gojaTextCommit: "d03176e", ...config }),
     apply: units => {
       const chunks = [];
-      const stride = size - overlap;
       for (const unit of units) {
-        const length = Array.from(unit.content).length;
-        const ranges = [];
-        for (let start = 0; start < length; start += stride) {
-          const end = Math.min(start + size, length);
-          ranges.push({ start, end });
-          if (end === length) break;
-        }
-        chunks.push(...chunkUnit(unit, ranges, "rune-window-v1"));
+        if (!unit.content) continue;
+        const result = textChunking.recursive(unit.content, {
+          maxUnits: maxRunes,
+          measure: "runes",
+          levels,
+          overlap: { unit: "spans", value: overlapSpans },
+          oversized: "error",
+          atomic,
+        });
+        result.Chunks.forEach((packed, index) => chunks.push(sourceChunk(unit, packed, index, result.Spec)));
       }
       return chunks;
     },
   };
 }
 
-function wholeUnits() {
+function representationKey(chunk, kind, ordinal) {
+  return `representation:v2/${sha256(chunk.key).slice(0, 24)}/${kind}/${ordinal}`;
+}
+
+function makeRepresentation(chunk, kind, ordinal, text, generator) {
+  const value = String(text);
   return {
-    name: "whole-unit-v1",
-    describe: () => ({ name: "whole-unit-v1" }),
-    apply: units => units.flatMap(unit => {
-      const length = Array.from(unit.content).length;
-      return length === 0 ? [] : chunkUnit(unit, [{ start: 0, end: length }], "whole-unit-v1");
-    }),
+    schema: "transcript-rag-representation/v2",
+    key: representationKey(chunk, kind, ordinal),
+    parentChunkKey: chunk.key,
+    parentUnitKey: chunk.unitKey,
+    sessionId: chunk.sessionId,
+    kind,
+    ordinal,
+    text: value,
+    textHash: `sha256:${sha256(value)}`,
+    evidence: kind === "raw",
+    citation: { ...chunk.citation },
+    generator: generator || null,
+  };
+}
+
+function rawRepresentations() {
+  return {
+    name: "raw-v2",
+    describe: () => ({ name: "raw-v2", kinds: ["raw"] }),
+    generate: chunks => chunks.map(chunk => makeRepresentation(chunk, "raw", 0, chunk.text, null)),
+  };
+}
+
+function validateSummary(value) {
+  const fields = ["decisions", "problems", "actions", "artifacts", "questions", "keywords"];
+  if (!value || typeof value !== "object" || value.schema !== "transcript-rag-summary/v1") {
+    throw new Error("summary must use transcript-rag-summary/v1");
+  }
+  if (typeof value.abstract !== "string") throw new Error("summary abstract must be a string");
+  for (const field of fields) if (!Array.isArray(value[field]) || value[field].some(item => typeof item !== "string")) {
+    throw new Error(`summary ${field} must be an array of strings`);
+  }
+  return value;
+}
+
+function renderSummary(summary) {
+  const rows = [`Abstract: ${summary.abstract}`];
+  for (const field of ["decisions", "problems", "actions", "artifacts", "questions", "keywords"]) {
+    if (summary[field].length > 0) rows.push(`${field[0].toUpperCase()}${field.slice(1)}: ${summary[field].join("; ")}`);
+  }
+  return rows.join("\n");
+}
+
+function fixtureSummarizer(options) {
+  const questionCount = Number(options?.questionCount || 2);
+  requirePositiveInteger(questionCount, "questionCount");
+  return {
+    name: "fixture-structured-summary-v1",
+    describe: () => ({ name: "fixture-structured-summary-v1", schema: "transcript-rag-summary/v1", questionCount }),
+    summarize(chunk) {
+      const sentences = String(chunk.text).split(/(?<=[.!?])\s+/).filter(Boolean);
+      const abstract = sentences.slice(0, 2).join(" ").trim() || chunk.text;
+      const words = Array.from(new Set((chunk.text.toLowerCase().match(/[a-z0-9_./-]{4,}/g) || []))).slice(0, 8);
+      return validateSummary({
+        schema: "transcript-rag-summary/v1",
+        abstract,
+        decisions: sentences.filter(value => /\b(decid|choose|selected|will use)\w*/i.test(value)).slice(0, 3),
+        problems: sentences.filter(value => /\b(error|fail|problem|issue|broken)\w*/i.test(value)).slice(0, 3),
+        actions: sentences.filter(value => /\b(add|fix|run|update|implement|create)\w*/i.test(value)).slice(0, 3),
+        artifacts: Array.from(new Set(chunk.text.match(/(?:\.?\.?\/|\/)[A-Za-z0-9_./-]+|[A-Za-z0-9_.-]+\.(?:go|js|md|json|yaml)/g) || [])).slice(0, 6),
+        questions: Array.from({ length: questionCount }, (_, index) => index === 0
+          ? `What happened in ${chunk.kind} turns ${chunk.ordinalStart}-${chunk.ordinalEnd}?`
+          : `Which details are recorded for ${words[index - 1] || "this passage"}?`),
+        keywords: words,
+      });
+    },
+  };
+}
+
+function generatedRepresentations(summarizer, options) {
+  if (!summarizer || typeof summarizer.summarize !== "function" || typeof summarizer.describe !== "function") {
+    throw new Error("generated representations require a summarizer with describe() and summarize()");
+  }
+  const includeSummary = options?.summary !== false;
+  const includeQuestions = options?.questions !== false;
+  return {
+    name: "generated-representations-v1",
+    describe: () => ({ name: "generated-representations-v1", includeSummary, includeQuestions, generator: summarizer.describe() }),
+    generate(chunks) {
+      const records = [];
+      for (const chunk of chunks) {
+        const summary = validateSummary(summarizer.summarize(chunk));
+        const generator = { ...summarizer.describe(), outputSchema: summary.schema };
+        if (includeSummary) records.push(makeRepresentation(chunk, "summary", 0, renderSummary(summary), generator));
+        if (includeQuestions) summary.questions.forEach((question, index) => {
+          records.push(makeRepresentation(chunk, "question", index, question, generator));
+        });
+      }
+      return records;
+    },
+  };
+}
+
+function composeRepresentations(...strategies) {
+  if (strategies.length === 0) throw new Error("compose representations requires at least one strategy");
+  return {
+    name: "compose-representations-v2",
+    describe: () => ({ name: "compose-representations-v2", strategies: strategies.map(item => item.describe()) }),
+    generate: chunks => strategies.flatMap(strategy => strategy.generate(chunks)),
   };
 }
 
@@ -383,20 +490,85 @@ function cosine(a, b) {
 
 function memoryIndex() {
   return {
-    name: "memory-cosine-v1",
-    describe: () => ({ name: "memory-cosine-v1", metric: "cosine" }),
-    build: (chunks, embedder) => {
-      const vectors = embedder.embedBatch(chunks.map(chunk => chunk.content));
+    name: "memory-representations-v2",
+    describe: () => ({ name: "memory-representations-v2", metric: "cosine" }),
+    build: (chunks, representations, embedder) => {
+      const vectors = embedder.embedBatch(representations.map(item => item.text));
+      const chunksByKey = new Map(chunks.map(chunk => [chunk.key, chunk]));
       return {
-        count: () => chunks.length,
-        search: (query, options) => {
+        count: () => representations.length,
+        searchChannel: (query, options) => {
           const limit = Number(options?.limit || 5);
           requirePositiveInteger(limit, "search limit");
+          const kind = String(options?.kind || "raw");
           const queryVector = embedder.embed(query);
-          return chunks
-            .map((chunk, i) => ({ ...chunk, score: cosine(queryVector, vectors[i]) }))
+          return representations
+            .map((representation, i) => ({ representation, vector: vectors[i] }))
+            .filter(item => item.representation.kind === kind)
+            .map(item => ({ ...item.representation, score: cosine(queryVector, item.vector) }))
             .sort((a, b) => b.score - a.score || a.key.localeCompare(b.key))
             .slice(0, limit);
+        },
+        hydrate: parentChunkKey => chunksByKey.get(parentChunkKey) || null,
+      };
+    },
+  };
+}
+
+function parentRrf(options) {
+  const channels = Array.from(options?.channels || ["raw.vector"]);
+  const rankConstant = Number(options?.rankConstant || 60);
+  const collapse = String(options?.collapse || "chunk");
+  requirePositiveInteger(rankConstant, "rankConstant");
+  if (collapse !== "chunk" && collapse !== "unit") throw new Error("collapse must be chunk or unit");
+  const parsed = channels.map(value => {
+    const [kind, mode] = String(value).split(".");
+    if (!kind || !mode || mode !== "vector") throw new Error(`unsupported memory retrieval channel ${value}`);
+    return { name: `${kind}.${mode}`, kind, mode };
+  });
+  return {
+    name: "parent-rrf-v2",
+    describe: () => ({ name: "parent-rrf-v2", channels, rankConstant, collapse, hydrate: "raw" }),
+    bind(index) {
+      return {
+        search(query, searchOptions) {
+          const limit = Number(searchOptions?.limit || 5);
+          const overfetch = Number(searchOptions?.overfetch || Math.max(limit * 4, 20));
+          requirePositiveInteger(limit, "search limit");
+          requirePositiveInteger(overfetch, "search overfetch");
+          const candidates = new Map();
+          for (const channel of parsed) {
+            const hits = index.searchChannel(query, { kind: channel.kind, mode: channel.mode, limit: overfetch });
+            const seen = new Set();
+            let parentRank = 0;
+            for (const hit of hits) {
+              const collapseKey = collapse === "unit" ? hit.parentUnitKey : hit.parentChunkKey;
+              if (seen.has(collapseKey)) continue;
+              seen.add(collapseKey);
+              parentRank += 1;
+              let candidate = candidates.get(collapseKey);
+              if (!candidate) {
+                candidate = { collapseKey, parentChunkKey: hit.parentChunkKey, parentUnitKey: hit.parentUnitKey, score: 0, components: {} };
+                candidates.set(collapseKey, candidate);
+              }
+              candidate.score += 1 / (rankConstant + parentRank);
+              candidate.components[channel.name] = {
+                rank: parentRank,
+                score: hit.score,
+                representationKey: hit.key,
+                representationKind: hit.kind,
+                text: hit.text,
+              };
+            }
+          }
+          return Array.from(candidates.values())
+            .sort((a, b) => b.score - a.score || a.collapseKey.localeCompare(b.collapseKey))
+            .slice(0, limit)
+            .map((candidate, index_) => {
+              const evidence = index.hydrate(candidate.parentChunkKey);
+              if (!evidence) throw new Error(`missing evidence chunk ${candidate.parentChunkKey}`);
+              return { ...candidate, rank: index_ + 1, evidence };
+            });
         },
       };
     },
@@ -423,19 +595,22 @@ function diagnose(spec, requireSearch) {
   const errors = [];
   const warnings = [];
   componentDiagnostic(errors, "source", spec.source, ["describe", "plan", "load"]);
-  componentDiagnostic(errors, "documentStrategy", spec.documentStrategy, ["describe", "apply"]);
-  componentDiagnostic(errors, "chunker", spec.chunker, ["describe", "apply"]);
+  componentDiagnostic(errors, "units", spec.units, ["describe", "apply"]);
+  componentDiagnostic(errors, "chunks", spec.chunks, ["describe", "apply"]);
+  componentDiagnostic(errors, "representations", spec.representations, ["describe", "generate"]);
   if (requireSearch) {
-    componentDiagnostic(errors, "embedder", spec.embedder, ["model", "embed", "embedBatch"]);
-    componentDiagnostic(errors, "index", spec.index, ["describe", "build"]);
+    componentDiagnostic(errors, "embedding", spec.embedding, ["model", "embed", "embedBatch"]);
+    componentDiagnostic(errors, "storage", spec.storage, ["describe", "build"]);
+    componentDiagnostic(errors, "retrieval", spec.retrieval, ["describe", "bind"]);
   } else {
-    if (spec.embedder) componentDiagnostic(errors, "embedder", spec.embedder, ["model", "embed", "embedBatch"]);
-    if (spec.index) componentDiagnostic(errors, "index", spec.index, ["describe", "build"]);
+    if (spec.embedding) componentDiagnostic(errors, "embedding", spec.embedding, ["model", "embed", "embedBatch"]);
+    if (spec.storage) componentDiagnostic(errors, "storage", spec.storage, ["describe", "build"]);
+    if (spec.retrieval) componentDiagnostic(errors, "retrieval", spec.retrieval, ["describe", "bind"]);
   }
-  if (spec.embedder?.name === "deterministic-hash-smoke-only") {
+  if (spec.embedding?.name === "deterministic-hash-smoke-only") {
     warnings.push({
       code: "non-semantic-embedder",
-      path: "embedder",
+      path: "embedding",
       message: "the deterministic hash embedder tests plumbing but does not model semantic similarity",
     });
   }
@@ -444,13 +619,15 @@ function diagnose(spec, requireSearch) {
 
 function makePlan(spec, requireSearch) {
   const plan = {
-    schema: "transcript-rag-plan/v1",
+    schema: "transcript-rag-plan/v2",
     source: spec.source.plan(),
-    documents: spec.documentStrategy.describe(),
-    chunker: spec.chunker.describe(),
+    units: spec.units.describe(),
+    chunks: spec.chunks.describe(),
+    representations: spec.representations.describe(),
   };
-  if (requireSearch || spec.embedder) plan.embedder = spec.embedder.model();
-  if (requireSearch || spec.index) plan.index = spec.index.describe();
+  if (requireSearch || spec.embedding) plan.embedding = spec.embedding.model();
+  if (requireSearch || spec.storage) plan.storage = spec.storage.describe();
+  if (requireSearch || spec.retrieval) plan.retrieval = spec.retrieval.describe();
   return { ...plan, fingerprint: fingerprint(plan) };
 }
 
@@ -461,14 +638,16 @@ function throwDiagnostics(diagnostics) {
   throw error;
 }
 
-function pipeline() {
-  const spec = { source: null, documentStrategy: null, chunker: null, embedder: null, index: null };
+function experiment() {
+  const spec = { source: null, units: null, chunks: null, representations: null, embedding: null, storage: null, retrieval: null };
   const builder = {
     source(value) { spec.source = value; return builder; },
-    documents(value) { spec.documentStrategy = value; return builder; },
-    chunker(value) { spec.chunker = value; return builder; },
-    embedder(value) { spec.embedder = value; return builder; },
-    index(value) { spec.index = value; return builder; },
+    units(value) { spec.units = value; return builder; },
+    chunks(value) { spec.chunks = value; return builder; },
+    representations(value) { spec.representations = value; return builder; },
+    embedding(value) { spec.embedding = value; return builder; },
+    storage(value) { spec.storage = value; return builder; },
+    retrieval(value) { spec.retrieval = value; return builder; },
     validate(options) {
       const requireSearch = Boolean(options?.requireSearch);
       const diagnostics = diagnose(spec, requireSearch);
@@ -491,39 +670,58 @@ function compile(spec, requireSearch) {
   if (!diagnostics.valid) throwDiagnostics(diagnostics);
   const plan = makePlan(spec, requireSearch);
   const rows = normalizeRows(spec.source.load());
-  const units = spec.documentStrategy.apply(rows);
-  const chunks = spec.chunker.apply(units);
+  const units = spec.units.apply(rows);
+  const chunks = spec.chunks.apply(units);
+  const representations = spec.representations.generate(chunks, { plan });
+  const expectedParents = new Set(chunks.map(chunk => chunk.key));
+  for (const representation of representations) {
+    if (!expectedParents.has(representation.parentChunkKey)) throw new Error(`representation ${representation.key} has missing parent`);
+  }
   const snapshot = {
     plan,
     diagnostics,
     source: spec.source.describe(),
-    documentStrategy: spec.documentStrategy.name,
-    chunker: spec.chunker.describe(),
+    unitStrategy: spec.units.name,
+    chunkStrategy: spec.chunks.describe(),
+    representationStrategy: spec.representations.describe(),
     corpusFingerprint: fingerprint(rows),
     rowCount: rows.length,
     unitCount: units.length,
     chunkCount: chunks.length,
+    representationCount: representations.length,
     units,
     chunks,
+    representations,
   };
   if (!requireSearch) return { inspect: () => snapshot };
-  const index = spec.index.build(chunks, spec.embedder);
+  const index = spec.storage.build(chunks, representations, spec.embedding);
+  const searcher = spec.retrieval.bind(index);
   return {
     inspect: () => ({
       ...snapshot,
-      embedder: spec.embedder.model(),
-      index: { ...spec.index.describe(), count: index.count() },
+      embedding: spec.embedding.model(),
+      storage: { ...spec.storage.describe(), count: index.count() },
+      retrieval: spec.retrieval.describe(),
     }),
-    search: (query, options) => index.search(query, options),
+    search: (query, options) => searcher.search(query, options),
   };
 }
 
 module.exports = {
-  pipeline,
+  experiment,
   sources: { minitraceFile, rows: rowsSource },
-  documents: { agentsViewRuns, turns: individualTurns },
-  chunkers: { runes: runeChunks, whole: wholeUnits },
-  embedders: { hash: hashEmbedding, geppetto: geppettoEmbedding },
-  indexes: { memory: memoryIndex },
-  utilities: { fingerprint, sha256, stableStringify, utf8ByteLength },
+  units: { agentsViewRuns, turns: individualTurns },
+  chunks: { gojaTextRecursive },
+  representations: {
+    compose: composeRepresentations,
+    fixtureSummarizer,
+    generated: generatedRepresentations,
+    raw: rawRepresentations,
+    renderSummary,
+    validateSummary,
+  },
+  embeddings: { hash: hashEmbedding, geppetto: geppettoEmbedding },
+  storage: { memory: memoryIndex },
+  retrieval: { parentRrf },
+  utilities: { fingerprint, makeRepresentation, sha256, stableStringify, utf8ByteLength },
 };

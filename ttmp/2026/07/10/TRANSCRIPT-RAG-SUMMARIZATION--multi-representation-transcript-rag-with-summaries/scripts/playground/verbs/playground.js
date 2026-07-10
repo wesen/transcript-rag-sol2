@@ -5,22 +5,32 @@ __package__({
   short: "Explore transcript document, chunking, embedding, and search primitives",
 });
 
-function inspect(file, chunkSize, chunkOverlap) {
-  const snapshot = rag.pipeline()
+function inspect(file, maxRunes, overlapSpans) {
+  const snapshot = rag.experiment()
     .source(rag.sources.minitraceFile(file))
-    .documents(rag.documents.agentsViewRuns())
-    .chunker(rag.chunkers.runes({ size: chunkSize, overlap: chunkOverlap }))
+    .units(rag.units.agentsViewRuns())
+    .chunks(rag.chunks.gojaTextRecursive({ maxRunes, overlapSpans }))
+    .representations(rag.representations.compose(
+      rag.representations.raw(),
+      rag.representations.generated(rag.representations.fixtureSummarizer({ questionCount: 2 })),
+    ))
     .inspect();
   return {
     source: snapshot.source,
     plan: snapshot.plan,
     diagnostics: snapshot.diagnostics,
     corpusFingerprint: snapshot.corpusFingerprint,
-    documentStrategy: snapshot.documentStrategy,
-    chunker: snapshot.chunker,
+    unitStrategy: snapshot.unitStrategy,
+    chunkStrategy: snapshot.chunkStrategy,
+    representationStrategy: snapshot.representationStrategy,
     rowCount: snapshot.rowCount,
     unitCount: snapshot.unitCount,
     chunkCount: snapshot.chunkCount,
+    representationCount: snapshot.representationCount,
+    representationCounts: snapshot.representations.reduce((counts, item) => {
+      counts[item.kind] = (counts[item.kind] || 0) + 1;
+      return counts;
+    }, {}),
     units: snapshot.units.map(unit => ({
       key: unit.key,
       kind: unit.kind,
@@ -39,29 +49,36 @@ __verb__("inspect", {
   short: "Group minitrace turns into AgentsView-style units and chunks",
   fields: {
     file: { argument: true, help: "Path to a .minitrace.json session" },
-    chunkSize: { type: "int", default: 120, help: "Maximum runes per chunk" },
-    chunkOverlap: { type: "int", default: 18, help: "Overlapping runes between chunks" },
+    maxRunes: { type: "int", default: 120, help: "Maximum runes per source-preserving chunk" },
+    overlapSpans: { type: "int", default: 1, help: "Complete goja-text spans overlapped between chunks" },
   },
 });
 
-function search(file, query, chunkSize, chunkOverlap, limit) {
-  const pipeline = rag.pipeline()
+function search(file, query, maxRunes, overlapSpans, limit) {
+  const experiment = rag.experiment()
     .source(rag.sources.minitraceFile(file))
-    .documents(rag.documents.agentsViewRuns())
-    .chunker(rag.chunkers.runes({ size: chunkSize, overlap: chunkOverlap }))
-    .embedder(rag.embedders.hash({ dimensions: 64 }))
-    .index(rag.indexes.memory())
+    .units(rag.units.agentsViewRuns())
+    .chunks(rag.chunks.gojaTextRecursive({ maxRunes, overlapSpans }))
+    .representations(rag.representations.compose(
+      rag.representations.raw(),
+      rag.representations.generated(rag.representations.fixtureSummarizer({ questionCount: 2 })),
+    ))
+    .embedding(rag.embeddings.hash({ dimensions: 64 }))
+    .storage(rag.storage.memory())
+    .retrieval(rag.retrieval.parentRrf({
+      channels: ["raw.vector", "summary.vector", "question.vector"],
+      collapse: "chunk",
+    }))
     .build();
   return {
-    plan: pipeline.inspect(),
+    plan: experiment.inspect(),
     warning: "The deterministic hash embedder validates composition only; it is not a semantic model.",
-    hits: pipeline.search(query, { limit }).map(hit => ({
-      key: hit.key,
-      unitKey: hit.unitKey,
+    hits: experiment.search(query, { limit }).map(hit => ({
+      parentChunkKey: hit.parentChunkKey,
+      parentUnitKey: hit.parentUnitKey,
       score: hit.score,
-      ordinalStart: hit.ordinalStart,
-      ordinalEnd: hit.ordinalEnd,
-      content: hit.content,
+      components: hit.components,
+      evidence: hit.evidence,
     })),
   };
 }
@@ -72,8 +89,8 @@ __verb__("search", {
   fields: {
     file: { argument: true, help: "Path to a .minitrace.json session" },
     query: { argument: true, help: "Search query" },
-    chunkSize: { type: "int", default: 120, help: "Maximum runes per chunk" },
-    chunkOverlap: { type: "int", default: 18, help: "Overlapping runes between chunks" },
+    maxRunes: { type: "int", default: 120, help: "Maximum runes per source-preserving chunk" },
+    overlapSpans: { type: "int", default: 1, help: "Complete goja-text spans overlapped between chunks" },
     limit: { type: "int", default: 3, help: "Maximum hits" },
   },
 });
@@ -81,7 +98,7 @@ __verb__("search", {
 function embeddingModel() {
   const gp = require("geppetto");
   const settings = gp.inferenceProfiles.resolve();
-  const embedder = rag.embedders.geppetto(settings);
+  const embedder = rag.embeddings.geppetto(settings);
   return {
     model: embedder.model(),
     hasEmbed: typeof embedder.embed === "function",

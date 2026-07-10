@@ -22,3 +22,12 @@ Step 2: copied the baseline playground into the new ticket, excluded generated a
 
 - /home/manuel/code/wesen/2026-07-09--transcript-rag-sol2/ttmp/2026/07/10/TRANSCRIPT-RAG-SUMMARIZATION--multi-representation-transcript-rag-with-summaries/scripts/playground/xgoja.yaml — Provider integration validated by xgoja doctor and build
 
+
+## 2026-07-10
+
+Step 3: replaced the v1 chunk-only pipeline with a source-preserving v2 experiment, raw/summary/question representations, parent-aware memory RRF, and raw evidence hydration
+
+### Related Files
+
+- /home/manuel/code/wesen/2026-07-09--transcript-rag-sol2/ttmp/2026/07/10/TRANSCRIPT-RAG-SUMMARIZATION--multi-representation-transcript-rag-with-summaries/scripts/playground/verbs/lib/rag.js — Primary v2 implementation
+

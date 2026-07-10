@@ -18,13 +18,13 @@ xgoja build \
   --xgoja-replace "${xgoja_checkout}"
 
 "${binary}" playground rag inspect "${sample}" \
-  --chunk-size 120 \
-  --chunk-overlap 18 \
+  --max-runes 120 \
+  --overlap-spans 1 \
   --output json
 
 "${binary}" playground rag search "${sample}" "tool failure" \
-  --chunk-size 120 \
-  --chunk-overlap 18 \
+  --max-runes 120 \
+  --overlap-spans 1 \
   --limit 3 \
   --output json
 
