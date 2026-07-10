@@ -1,0 +1,23 @@
+{
+  "schema": "transcript-rag-evaluation/v1",
+  "name": "transcript-rag-playground-smoke-v1",
+  "description": "Tiny graded judgments for proving the evaluation plumbing; not a model-quality benchmark.",
+  "queries": [
+    {
+      "id": "chunking-and-citations",
+      "query": "overlapping transcript chunks with source citations",
+      "relevance": {
+        "unit:v1/assistant-run/transcript-rag-playground-sample/2-5": 3,
+        "unit:v1/user/transcript-rag-playground-sample/1-1": 1
+      }
+    },
+    {
+      "id": "hybrid-rank-fusion",
+      "query": "combine exact text and semantic ranks with reciprocal rank fusion",
+      "relevance": {
+        "unit:v1/assistant-run/transcript-rag-playground-sample/7-7": 3,
+        "unit:v1/user/transcript-rag-playground-sample/6-6": 1
+      }
+    }
+  ]
+}

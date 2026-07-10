@@ -13,12 +13,17 @@ Owners: []
 RelatedFiles:
     - Path: repo://ttmp/2026/07/10/TRANSCRIPT-RAG-SUMMARIZATION--multi-representation-transcript-rag-with-summaries/design-doc/01-summarization-representation-architecture-and-implementation-guide.md
       Note: Binding architecture and implementation sequence created in Step 1
+    - Path: repo://ttmp/2026/07/10/TRANSCRIPT-RAG-SUMMARIZATION--multi-representation-transcript-rag-with-summaries/scripts/playground/xgoja-vectors.yaml
+      Note: Vector generated host registers the same chunking provider and local revision
+    - Path: repo://ttmp/2026/07/10/TRANSCRIPT-RAG-SUMMARIZATION--multi-representation-transcript-rag-with-summaries/scripts/playground/xgoja.yaml
+      Note: Normal generated host registers the unmerged goja-text chunking provider
 ExternalSources: []
 Summary: Chronological record of design, implementation, experiments, failures, validation, and commits for the summarization RAG work.
 LastUpdated: 2026-07-10T16:54:30.9864225-04:00
 WhatFor: Preserve the exact implementation sequence, decisions, commands, failures, validation evidence, and commit boundaries for this ticket.
 WhenToUse: Read before resuming work and update immediately after each research, implementation, debugging, or validation step.
 ---
+
 
 
 # Implementation diary
@@ -40,6 +45,8 @@ The ticket now contains a task sequence, an intern-oriented architecture guide, 
 **Assistant interpretation:** Create a new docmgr ticket for the proposed transcript-RAG summarization and multi-representation work, and make the hard-cut/no-compatibility constraint binding.
 
 **Inferred user intent:** Preserve the current unmerged playground as a baseline while giving an implementer a clean, detailed plan for the next experimental architecture.
+
+**Commit (documentation):** `4a6ced692ac833c1b70c5970c07a9cc716748af5` — "Document summary-assisted transcript RAG design"
 
 ### What I did
 
@@ -109,6 +116,83 @@ docmgr ticket create-ticket --ticket TRANSCRIPT-RAG-SUMMARIZATION ...
 docmgr doc add --ticket TRANSCRIPT-RAG-SUMMARIZATION --doc-type design-doc ...
 docmgr doc add --ticket TRANSCRIPT-RAG-SUMMARIZATION --doc-type reference ...
 docmgr task add --ticket TRANSCRIPT-RAG-SUMMARIZATION --text ...
+```
+
+## Step 2: Isolate the playground and expose unmerged goja-text
+
+This step copied the completed baseline application into the new ticket without its generated binaries or working indexes. The copy gives v2 an independent implementation surface while leaving the old ticket unchanged for baseline comparison.
+
+Both generated-host specifications now register the goja-text provider from the local `task/goja-text-chunking` checkout. `xgoja doctor` resolved the explicit replacement, and a newly generated non-vector host compiled and passed the inherited offline contract suite.
+
+### Prompt Context
+
+**User prompt (verbatim):** "create a design/ implementation guide, then add tasks to the ticket, and implement and commit at appropriate intervals, keeping a detailed diary"
+
+**Assistant interpretation:** Continue beyond ticket planning: implement the design task by task, validate each checkpoint, commit coherent changes, and preserve a full diary.
+
+**Inferred user intent:** End with a runnable experiment rather than a design-only ticket, while making progress and review history recoverable.
+
+### What I did
+
+- Mechanically copied the baseline `scripts/playground` tree and five smoke wrappers into the new ticket.
+- Excluded inherited `dist/` binaries and `work/` indexes.
+- Renamed generated hosts and binaries to `transcript-rag-representations`.
+- Added the `github.com/go-go-golems/goja-text/pkg/xgoja/providers/text` provider with an explicit local module replacement.
+- Enabled the `chunking` runtime module in both normal and vector host specifications.
+- Updated the Geppetto profile registry path to the new ticket.
+
+### Why
+
+- The baseline must remain executable and unmodified for comparison.
+- Explicit module replacement makes the unmerged dependency visible and reproducible on this workstation.
+- Testing provider integration before rewriting JavaScript separates host-build failures from application-contract failures.
+
+### What worked
+
+- Both `xgoja doctor` commands reported the goja-text module as `explicit-replace` and `ok`.
+- `xgoja build` generated and compiled the normal host successfully.
+- The inherited seven-check contract suite passed.
+- Baseline inspection still produced four units and seven rune-window chunks, confirming a clean copy before the hard cut.
+
+### What didn't work
+
+- No failure occurred in this step.
+- The inherited app still reports `transcript-rag-plan/v1`; replacing that behavior is the next step, not an accepted final state.
+
+### What I learned
+
+- xgoja can expose the local goja-text provider entirely through YAML. No custom Go host code is necessary.
+- Provider integration and module naming are independent: provider `goja-text` exposes runtime module `chunking`.
+
+### What was tricky to build
+
+- Generated specs contained absolute paths into the old ticket. Copying alone would have silently used the old profile registry, so both specs required path replacement.
+- Binary and work directories had to remain out of the copied source checkpoint to avoid committing generated artifacts.
+
+### What warrants a second pair of eyes
+
+- The explicit local replacement is suitable for this unmerged experiment but not portable. Review the replacement after PR #10 merges.
+- Confirm the vectors host compiles after the v2 Bleve work; only `xgoja doctor` was run for it in this checkpoint.
+
+### What should be done in the future
+
+- Replace the inherited v1 pipeline and rune chunker in one hard-cut change.
+- Add a direct chunking-module contract test so host registration is exercised by application code.
+
+### Code review instructions
+
+- Review `scripts/playground/xgoja.yaml` and `xgoja-vectors.yaml` first.
+- Confirm no `dist/` or `work/` files are staged.
+- Validate with `xgoja doctor -f xgoja.yaml`, build the host, and run `playground rag-tests contract-tests`.
+
+### Technical details
+
+```text
+xgoja doctor -f xgoja.yaml
+xgoja doctor -f xgoja-vectors.yaml
+xgoja build -f xgoja.yaml --output dist/transcript-rag-representations \
+  --xgoja-replace /home/manuel/code/wesen/go-go-golems/go-go-goja
+./dist/transcript-rag-representations playground rag-tests contract-tests --output json
 ```
 
 ## Diary update protocol

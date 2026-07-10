@@ -1,0 +1,28 @@
+slug: transcript-rag-playground
+display_name: Transcript RAG playground profiles
+profiles:
+  ollama-nomic-embedding:
+    slug: ollama-nomic-embedding
+    display_name: Ollama nomic-embed-text embeddings
+    description: Self-contained local embedding profile for real transcript retrieval.
+    inference_settings:
+      api:
+        base_urls:
+          ollama-base-url: http://127.0.0.1:11434
+      embeddings:
+        type: ollama
+        engine: nomic-embed-text
+        dimensions: 768
+  local-embedding-shape:
+    slug: local-embedding-shape
+    display_name: Offline Ollama embedding configuration shape
+    inference_settings:
+      api:
+        base_urls:
+          ollama-base-url: http://127.0.0.1:11434
+      embeddings:
+        type: ollama
+        engine: nomic-embed-text
+        dimensions: 768
+        cache_type: memory
+        cache_max_entries: 128
