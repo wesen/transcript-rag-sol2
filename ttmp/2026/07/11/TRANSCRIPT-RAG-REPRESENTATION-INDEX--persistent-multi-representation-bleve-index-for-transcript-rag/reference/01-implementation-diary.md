@@ -10,13 +10,16 @@ Topics:
 DocType: reference
 Intent: long-term
 Owners: []
-RelatedFiles: []
+RelatedFiles:
+    - Path: repo://ttmp/2026/07/10/TRANSCRIPT-RAG-SUMMARIZATION--multi-representation-transcript-rag-with-summaries/scripts/playground/verbs/lib/bleve-rag.js
+      Note: V2 representation-document mapping and kind-filtered channel search (commit 68d4c71)
 ExternalSources: []
 Summary: Chronological record of the persistent representation-index design, implementation checkpoints, validation evidence, and migration decisions.
 LastUpdated: 2026-07-11T16:53:12.119892722-04:00
 WhatFor: Preserve the evidence and reasoning needed to safely hard-cut the transcript-RAG persistent storage layer to v2.
 WhenToUse: Read before resuming index, manifest, retrieval, or evaluation work in this ticket; update after each task-level checkpoint.
 ---
+
 
 # Implementation diary
 
@@ -113,6 +116,74 @@ The generation checkpoint made the boundary visible. The JavaScript experiment c
 ```text
 v1: source chunk -> one document -> storage-owned fusion
 v2: representation -> one document -> filtered channel -> parent fusion -> raw hydration
+```
+
+## Step 2: Replace the persistent storage primitive with representation documents
+
+The first implementation step removes the v1 chunk-document adapter. The replacement accepts only `transcript-rag-representation/v2` records, embeds each representation's own text, and stores its representation kind, parent keys, citation locator, content identity, and generator fingerprint. It exposes no storage-owned RRF or unit-collapse mode; those responsibilities will move to the retrieval task where channel membership is visible.
+
+The normal generated host builds after the change, and the ten deterministic source/representation contracts still pass. This checkpoint intentionally does not claim vector-filter validation yet: the next task adds a vector-host test that proves the Boolean representation-kind filter constrains KNN candidates.
+
+### Prompt Context
+
+**User prompt (verbatim):** "continue"
+
+**Assistant interpretation:** Start the first ordered implementation task in the new persistent-index ticket and keep task-level commits and diary evidence.
+
+**Inferred user intent:** Replace the incorrect v1 storage boundary with a precise v2 primitive before changing generation lifecycle or retrieval behavior.
+
+**Commit (code):** `68d4c7109b2f0de0059aed23319d4153cccf6682` — "Index transcript RAG representations in Bleve"
+
+### What I did
+
+- Replaced v1 stored fields with representation-kind, parent-key, source-locator, text-hash, and generator-fingerprint fields.
+- Replaced `indexChunks` with `indexRepresentations` and made representation keys the idempotent Bleve document IDs.
+- Replaced overloaded `search(... mode: unit-rrf)` with `searchChannel({ kind, mode, query, overfetch })`.
+- Required exact `representationKind` term filters in both lexical and vector requests.
+- Built the normal xgoja host and ran `playground rag-tests contract-tests --output json` successfully.
+
+### Why
+
+- One document per representation is necessary to measure raw, summary, and question retrieval independently.
+- A search primitive that accepts one named kind and one retrieval mode makes channel boundaries enforceable before fusion begins.
+
+### What worked
+
+- The generated host compiled successfully after the hard-cut API replacement.
+- All ten existing deterministic contracts passed, including source ranges, representation shape, parser handling, cache behavior, and in-memory parent fusion.
+
+### What didn't work
+
+- N/A. Vector-filter behavior is deliberately not inferred from the normal host; it remains the next focused test task.
+
+### What I learned
+
+- The existing representation records already contain the exact fields the persistent adapter needs. No conversion layer or compatibility adapter is required.
+- Removing v1 storage-owned fusion keeps future rank diagnostics attributable to explicit channels.
+
+### What was tricky to build
+
+- A pure KNN request needs an ordinary query filter as well as its vector clause. The adapter now expresses that filter, but only the vector-enabled host can prove provider behavior.
+
+### What warrants a second pair of eyes
+
+- Review the selected stored fields and confirm the generator fingerprint should use the current `settingsFingerprint` field until a richer generator fingerprint is introduced.
+
+### What should be done in the future
+
+- Implement deterministic vector-host tests for exact kind isolation, KNN filtering, normalized hits, and idempotent upsert.
+
+### Code review instructions
+
+- Start with `bleve-rag.js`: `makeMapping`, `indexDocument`, `indexRepresentations`, and `searchChannel`.
+- Validate with the normal host build and `playground rag-tests contract-tests --output json`.
+
+### Technical details
+
+```text
+RepresentationRecord -> Bleve document ID = representation key
+lexical channel      -> conjunction(match(text), term(representationKind))
+vector channel       -> query(term(representationKind)) + KNN(embedding)
 ```
 
 ## Related

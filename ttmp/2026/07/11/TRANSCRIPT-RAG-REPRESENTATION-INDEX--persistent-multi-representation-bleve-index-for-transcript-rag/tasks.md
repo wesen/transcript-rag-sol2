@@ -2,7 +2,7 @@
 
 ## TODO
 
-- [ ] Replace the v1 Bleve adapter with v2 representation documents and exact kind-filtered channel search <!-- t:ygqn -->
+- [x] Replace the v1 Bleve adapter with v2 representation documents and exact kind-filtered channel search <!-- t:ygqn -->
 - [ ] Add deterministic vector-host tests for kind isolation, KNN filtering, normalized hits, and idempotent representation upsert <!-- t:2vp4 -->
 - [ ] Replace persistent generation lifecycle with manifest v2, source catalog, representation counts, and strict activation validation <!-- t:cgld -->
 - [ ] Replace persistent commands with rag.experiment(), explicit representation selection, and v2 build plans <!-- t:zivb -->
