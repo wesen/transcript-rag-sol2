@@ -1,4 +1,6 @@
 const rag = require("./lib/rag");
+const fs = require("fs");
+const path = require("path");
 
 __package__({
   name: "rag-tests",
@@ -97,6 +99,63 @@ function contractTests() {
       failed = String(error).includes("transcript-rag-summary/v1");
     }
     assert(failed, "invalid summary schema was accepted");
+  });
+
+  check("summary-response-reasoning-and-fence-extraction", () => {
+    const payload = JSON.stringify({
+      schema: "transcript-rag-summary/v1",
+      abstract: "The transcript made one decision.",
+      decisions: ["Use persistent storage."],
+      problems: [],
+      actions: [],
+      artifacts: [],
+      questions: ["Which storage was selected?"],
+      keywords: ["storage"],
+    });
+    const parsed = rag.representations.parseStructuredSummaryResponse(`<think>Reasoning that must not enter the summary.</think>\n\n\`\`\`json\n${payload}\n\`\`\``);
+    assert(parsed.abstract === "The transcript made one decision.", "response extraction did not retain JSON payload");
+
+    let failed = false;
+    try {
+      rag.representations.parseStructuredSummaryResponse("<think>unterminated");
+    } catch (error) {
+      failed = String(error).includes("unterminated <think>");
+    }
+    assert(failed, "unterminated reasoning block was accepted");
+  });
+
+  check("summary-cache-hit-invalidation-and-corruption", () => {
+    const root = path.join("work", "summary-cache-selftest");
+    fs.rmSync(root, { recursive: true, force: true });
+    try {
+      const chunk = snapshot.chunks[0];
+      const first = rag.representations.cachedSummarizer(
+        rag.representations.fixtureSummarizer({ questionCount: 2 }),
+        { root },
+      );
+      first.summarize(chunk);
+      first.summarize(chunk);
+      assert(first.stats().misses === 1 && first.stats().hits === 1, "cache did not record one miss and one hit");
+      const originalCacheFile = fs.readdirSync(root).flatMap(prefix =>
+        fs.readdirSync(path.join(root, prefix)).map(file => path.join(root, prefix, file)))[0];
+
+      const changed = rag.representations.cachedSummarizer(
+        rag.representations.fixtureSummarizer({ questionCount: 3 }),
+        { root },
+      );
+      changed.summarize(chunk);
+      assert(changed.stats().misses === 1, "generator identity change did not invalidate the cache key");
+
+      fs.writeFileSync(originalCacheFile, "not json\n");
+      const reloaded = rag.representations.cachedSummarizer(
+        rag.representations.fixtureSummarizer({ questionCount: 2 }),
+        { root },
+      );
+      reloaded.summarize(chunk);
+      assert(reloaded.stats().invalid === 1 && reloaded.stats().writes === 1, "corrupt cache entry was not regenerated");
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   check("parent-rrf-hydrates-raw-evidence", () => {

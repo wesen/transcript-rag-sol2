@@ -111,3 +111,48 @@ __verb__("embeddingModel", {
   name: "embedding-model",
   short: "Resolve a Geppetto embedding profile and inspect the provider without network I/O",
 });
+
+function summarize(file, maxRunes, overlapSpans, summaryProfile, cacheRoot, questionCount) {
+  const summarizer = rag.representations.cachedSummarizer(
+    rag.representations.geppettoSummarizer({ profile: summaryProfile, questionCount, timeoutMs: 120000 }),
+    { root: cacheRoot },
+  );
+  const snapshot = rag.experiment()
+    .source(rag.sources.minitraceFile(file))
+    .units(rag.units.agentsViewRuns())
+    .chunks(rag.chunks.gojaTextRecursive({ maxRunes, overlapSpans }))
+    .representations(rag.representations.compose(
+      rag.representations.raw(),
+      rag.representations.generated(summarizer),
+    ))
+    .inspect();
+  return {
+    plan: snapshot.plan,
+    corpusFingerprint: snapshot.corpusFingerprint,
+    chunkCount: snapshot.chunkCount,
+    representationCount: snapshot.representationCount,
+    cache: summarizer.stats(),
+    generated: snapshot.representations
+      .filter(item => item.kind !== "raw")
+      .map(item => ({
+        key: item.key,
+        parentChunkKey: item.parentChunkKey,
+        kind: item.kind,
+        text: item.text,
+        generator: item.generator,
+      })),
+  };
+}
+
+__verb__("summarize", {
+  name: "summarize",
+  short: "Generate cached structured summaries and synthetic questions through Geppetto",
+  fields: {
+    file: { argument: true, help: "Path to a .minitrace.json session" },
+    maxRunes: { type: "int", default: 1200, help: "Maximum runes per source-preserving chunk" },
+    overlapSpans: { type: "int", default: 0, help: "Complete goja-text spans overlapped between chunks" },
+    summaryProfile: { default: "ollama-summary-qwen3-4b", help: "Geppetto chat inference profile used for summaries" },
+    cacheRoot: { default: "work/summary-cache", help: "Content-addressed representation cache directory" },
+    questionCount: { type: "int", default: 4, help: "Questions requested per source chunk" },
+  },
+});

@@ -1,6 +1,8 @@
 const mt = require("minitrace");
 const gp = require("geppetto");
 const textChunking = require("chunking");
+const fs = require("fs");
+const path = require("path");
 
 const UNIT_SEPARATOR = "\n\n";
 
@@ -411,6 +413,135 @@ function fixtureSummarizer(options) {
   };
 }
 
+const SUMMARY_SYSTEM_PROMPT = `Return one JSON object and no surrounding prose or Markdown.
+The object must use schema "transcript-rag-summary/v1" and contain exactly these fields:
+schema, abstract, decisions, problems, actions, artifacts, questions, keywords.
+abstract is a factual string. Every other content field is an array of strings.
+Use empty arrays when the source does not support a category.
+Do not add facts that are absent from the transcript passage.
+questions must contain concise questions whose answers are present in the passage.`;
+
+function geppettoSummarizer(options) {
+  const profile = String(options?.profile || "ollama-summary-qwen3-4b");
+  const timeoutMs = Number(options?.timeoutMs || 120000);
+  const questionCount = Number(options?.questionCount || 4);
+  requirePositiveInteger(timeoutMs, "summarizer timeoutMs");
+  requirePositiveInteger(questionCount, "summarizer questionCount");
+  const settings = gp.inferenceProfiles.resolve(profile);
+  const snapshot = settings.toJSON();
+  const identity = {
+    name: "geppetto-structured-summary-v1",
+    profile,
+    chat: snapshot.chat || {},
+    promptHash: `sha256:${sha256(SUMMARY_SYSTEM_PROMPT)}`,
+    outputSchema: "transcript-rag-summary/v1",
+    questionCount,
+  };
+  identity.settingsFingerprint = fingerprint({ profile, chat: identity.chat });
+  const agent = gp.agent()
+    .name("transcript-rag-summarizer")
+    .inference(settings)
+    .runDefaults({ timeoutMs })
+    .build();
+  return {
+    name: identity.name,
+    describe: () => ({ ...identity }),
+    summarize(chunk) {
+      const session = agent.session().id(`summary-${sha256(chunk.key).slice(0, 24)}`).build();
+      try {
+        const result = session.next()
+          .system(SUMMARY_SYSTEM_PROMPT)
+          .user(`Requested question count: ${questionCount}\n\nTranscript passage:\n${chunk.text}`)
+          .run({ timeoutMs });
+        return validateSummary(parseStructuredSummaryResponse(result.text()));
+      } finally {
+        session.close();
+      }
+    },
+  };
+}
+
+function parseStructuredSummaryResponse(text) {
+  let payload = String(text || "").trim();
+  if (payload.startsWith("<think>")) {
+    const closingTag = payload.indexOf("</think>");
+    if (closingTag < 0) {
+      throw new Error("structured summary response contains an unterminated <think> block");
+    }
+    payload = payload.slice(closingTag + "</think>".length).trim();
+  }
+  if (payload.startsWith("```")) {
+    const firstNewline = payload.indexOf("\n");
+    if (firstNewline < 0) {
+      throw new Error("structured summary response contains an incomplete Markdown fence");
+    }
+    payload = payload.slice(firstNewline + 1).trim();
+    if (payload.endsWith("```")) {
+      payload = payload.slice(0, -3).trim();
+    }
+  }
+  return JSON.parse(payload);
+}
+
+function writeJsonAtomic(file, value) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temporary = `${file}.tmp-${Date.now()}`;
+  fs.writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o644 });
+  fs.renameSync(temporary, file);
+}
+
+function cachedSummarizer(summarizer, options) {
+  const root = String(options?.root || "");
+  if (!root) throw new Error("cached summarizer requires root");
+  if (!summarizer || typeof summarizer.summarize !== "function" || typeof summarizer.describe !== "function") {
+    throw new Error("cached summarizer requires describe() and summarize()");
+  }
+  const cacheIdentity = summarizer.describe();
+  const statistics = { hits: 0, misses: 0, invalid: 0, writes: 0 };
+  function keyFor(chunk) {
+    return fingerprint({
+      schema: "transcript-rag-representation-cache-key/v1",
+      parentTextHash: chunk.textHash,
+      representationKind: "structured-summary",
+      generator: cacheIdentity,
+    });
+  }
+  return {
+    name: "cached-structured-summary-v1",
+    describe: () => ({ ...cacheIdentity, cacheSchema: "transcript-rag-representation-cache/v1" }),
+    stats: () => ({ ...statistics }),
+    summarize(chunk) {
+      const cacheKey = keyFor(chunk);
+      const digest = cacheKey.replace(/^sha256:/, "");
+      const file = path.join(root, digest.slice(0, 2), `${digest}.json`);
+      if (fs.existsSync(file)) {
+        try {
+          const cached = JSON.parse(fs.readFileSync(file, "utf8"));
+          if (cached.schema !== "transcript-rag-representation-cache/v1" || cached.cacheKey !== cacheKey) {
+            throw new Error("cache identity mismatch");
+          }
+          const summary = validateSummary(cached.summary);
+          statistics.hits += 1;
+          return summary;
+        } catch (error) {
+          statistics.invalid += 1;
+        }
+      }
+      statistics.misses += 1;
+      const summary = validateSummary(summarizer.summarize(chunk));
+      writeJsonAtomic(file, {
+        schema: "transcript-rag-representation-cache/v1",
+        cacheKey,
+        parentTextHash: chunk.textHash,
+        generator: cacheIdentity,
+        summary,
+      });
+      statistics.writes += 1;
+      return summary;
+    },
+  };
+}
+
 function generatedRepresentations(summarizer, options) {
   if (!summarizer || typeof summarizer.summarize !== "function" || typeof summarizer.describe !== "function") {
     throw new Error("generated representations require a summarizer with describe() and summarize()");
@@ -713,9 +844,12 @@ module.exports = {
   units: { agentsViewRuns, turns: individualTurns },
   chunks: { gojaTextRecursive },
   representations: {
+    cachedSummarizer,
     compose: composeRepresentations,
     fixtureSummarizer,
+    geppettoSummarizer,
     generated: generatedRepresentations,
+    parseStructuredSummaryResponse,
     raw: rawRepresentations,
     renderSummary,
     validateSummary,

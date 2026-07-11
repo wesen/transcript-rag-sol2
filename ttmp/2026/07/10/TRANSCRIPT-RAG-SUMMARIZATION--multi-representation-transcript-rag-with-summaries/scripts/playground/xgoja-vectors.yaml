@@ -45,7 +45,7 @@ providers:
     register: Register
     module:
       version: v0.0.0
-      replace: /home/manuel/workspaces/2026-07-10/goja-text-chunking/goja-text
+      replace: /home/manuel/code/wesen/go-go-golems/goja-text
 runtime:
   modules:
     - provider: go-go-goja-core
