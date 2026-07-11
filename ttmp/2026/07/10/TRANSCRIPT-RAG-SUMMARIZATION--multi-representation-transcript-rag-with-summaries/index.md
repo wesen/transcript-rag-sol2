@@ -26,7 +26,7 @@ This ticket is the next implementation phase of `TRANSCRIPT-RAG-PLAYGROUND`. It 
 
 This is a hard-cut experimental design. There is no backwards-compatibility requirement because the baseline playground is not merged. Existing schemas, builder methods, index layouts, fixtures, and generation manifests may be replaced. The old implementation remains useful as evidence and as an evaluation baseline; it must not constrain the new public contract.
 
-The chunking dependency is also not merged. The design targets the `chunking` JavaScript module on the local `task/goja-text-chunking` branch at commit `d03176e` and records goja-text PR #10 as an external prerequisite. Implementation must pin or identify that exact API until it lands upstream.
+The chunking dependency is released. The design targets the `chunking` JavaScript module from goja-text `v0.1.2` (merge commit `f00f03ed23fccfefb8215716b7651b28ddb17874`, incorporating PR #10). Generated hosts pin that version while using the local checkout as an explicit development replacement.
 
 ## Key links
 
@@ -65,7 +65,7 @@ See [changelog.md](./changelog.md) for recent changes and decisions.
 ## Dependency state
 
 - Baseline code: complete ticket-local JavaScript playground under the 2026-07-09 ticket.
-- goja-text chunking API: implemented locally on `task/goja-text-chunking`, PR #10, not merged.
+- goja-text chunking API: released as `v0.1.2`; generated hosts use the local released checkout as an explicit replacement.
 - Geppetto JavaScript generation API: available through `require("geppetto")` using `inferenceProfiles`, `agent`, and session-centered execution.
 - Bleve vector support: available through the existing generated xgoja vectors host.
 - This ticket: design complete; implementation tasks open.

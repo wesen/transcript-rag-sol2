@@ -44,7 +44,7 @@ providers:
     import: github.com/go-go-golems/goja-text/pkg/xgoja/providers/text
     register: Register
     module:
-      version: v0.0.0
+      version: v0.1.2
       replace: /home/manuel/code/wesen/go-go-golems/goja-text
 runtime:
   modules:

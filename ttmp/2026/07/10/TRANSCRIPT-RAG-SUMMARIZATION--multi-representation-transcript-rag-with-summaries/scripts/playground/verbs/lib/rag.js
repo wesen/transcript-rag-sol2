@@ -317,7 +317,7 @@ function gojaTextRecursive(options) {
   const config = { maxRunes, overlapSpans, levels, atomic };
   return {
     name: "goja-text-recursive-v1",
-    describe: () => ({ name: "goja-text-recursive-v1", gojaTextCommit: "d03176e", ...config }),
+    describe: () => ({ name: "goja-text-recursive-v1", gojaTextVersion: "v0.1.2", ...config }),
     apply: units => {
       const chunks = [];
       for (const unit of units) {

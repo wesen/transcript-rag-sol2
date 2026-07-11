@@ -102,7 +102,7 @@ Report aggregate metrics and per-stratum metrics. Summary representations are ex
   metrics: { /* aggregate and by stratum */ },
   failures: [],
   environment: {
-    gojaTextCommit: "d03176e",
+    gojaTextVersion: "v0.1.2",
     summarizer: {},
     embedder: {},
     index: {}

@@ -31,3 +31,13 @@ Step 3: replaced the v1 chunk-only pipeline with a source-preserving v2 experime
 
 - /home/manuel/code/wesen/2026-07-09--transcript-rag-sol2/ttmp/2026/07/10/TRANSCRIPT-RAG-SUMMARIZATION--multi-representation-transcript-rag-with-summaries/scripts/playground/verbs/lib/rag.js — Primary v2 implementation
 
+
+## 2026-07-11
+
+Step 4: added Geppetto-backed structured summary and synthetic-question generation, content-addressed cache, Qwen3 response extraction, and live cache smoke validation (commit c482bc3)
+
+### Related Files
+
+- /home/manuel/code/wesen/2026-07-09--transcript-rag-sol2/ttmp/2026/07/10/TRANSCRIPT-RAG-SUMMARIZATION--multi-representation-transcript-rag-with-summaries/scripts/06-run-live-summary-smoke.sh — Reproducible live generation and cache smoke
+- /home/manuel/code/wesen/2026-07-09--transcript-rag-sol2/ttmp/2026/07/10/TRANSCRIPT-RAG-SUMMARIZATION--multi-representation-transcript-rag-with-summaries/scripts/playground/verbs/lib/rag.js — Geppetto summarizer, strict response extractor, and cache
+

@@ -37,7 +37,7 @@ WhenToUse: Read before implementing any task in TRANSCRIPT-RAG-SUMMARIZATION or 
 
 The baseline playground transforms transcript rows into conversational units, chunks those units, embeds each chunk, and stores one Bleve document per chunk. This design adds a first-class representation stage between chunking and embedding. A representation is text derived from one source chunk for a specific retrieval purpose. The initial representation kinds are `raw`, `summary`, and `question`.
 
-The implementation remains JavaScript-first. `go-minitrace` loads transcript turns, the unmerged goja-text `chunking` module produces exact source ranges, Geppetto generates structured summaries and synthetic questions, and goja-bleve indexes lexical text and vectors. New Go code is out of scope unless the generated host cannot expose the local goja-text provider without it or measurements show that a reusable tokenizer or storage primitive cannot be expressed adequately in JavaScript.
+The implementation remains JavaScript-first. `go-minitrace` loads transcript turns, the released goja-text `v0.1.2` `chunking` module produces exact source ranges, Geppetto generates structured summaries and synthetic questions, and goja-bleve indexes lexical text and vectors. New Go code is out of scope unless the generated host cannot expose the local goja-text provider without it or measurements show that a reusable tokenizer or storage primitive cannot be expressed adequately in JavaScript.
 
 The critical correctness rule is that generated text never replaces source evidence. Every representation points to a stable parent chunk. Retrieval may match a summary or question, but the returned evidence is the raw chunk plus its transcript citation. This makes retrieval experiments inspectable and prevents model-generated statements from being presented as transcript quotations.
 
@@ -221,7 +221,7 @@ Empty categories are empty arrays. The model must not emit facts unsupported by 
 
 ## Source-preserving chunking with goja-text
 
-The new chunker adapter uses `require("chunking")`. The module currently exists on goja-text PR #10 and is not merged. The generated xgoja host must explicitly include that provider or use a workspace/local replacement during development. Record the goja-text commit in every experiment report.
+The new chunker adapter uses `require("chunking")`. It is released in goja-text `v0.1.2`, which includes PR #10. The generated xgoja host must explicitly include that provider and may use a local replacement during development. Record the goja-text version in every experiment report.
 
 The first adapter should call `chunking.recursive` with a rune budget. Transcript content is not guaranteed to be Markdown, but the fallback chain remains useful because paragraph and line structure are preserved before rune splitting:
 
