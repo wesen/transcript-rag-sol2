@@ -11,10 +11,10 @@ DocType: design-doc
 Intent: long-term
 Owners: []
 RelatedFiles:
-    - Path: abs:///home/manuel/workspaces/2026-07-10/goja-text-chunking/goja-text/pkg/chunking/module.go
-      Note: Provider exports and strict JavaScript option/result boundary
-    - Path: abs:///home/manuel/workspaces/2026-07-10/goja-text-chunking/goja-text/pkg/xgoja/providers/text/doc/chunking-api-reference.md
-      Note: Unmerged goja-text JavaScript chunking API targeted by the new adapter
+    - Path: abs:///home/manuel/code/wesen/go-go-golems/goja-text/pkg/chunking/module.go
+      Note: Released v0.1.2 provider exports and strict JavaScript option/result boundary
+    - Path: abs:///home/manuel/code/wesen/go-go-golems/goja-text/pkg/xgoja/providers/text/doc/chunking-api-reference.md
+      Note: Released v0.1.2 JavaScript chunking API used by the source-preserving adapter
     - Path: repo://ttmp/2026/07/09/TRANSCRIPT-RAG-PLAYGROUND--agentsview-inspired-javascript-transcript-rag-playground/scripts/playground/verbs/lib/bleve-rag.js
       Note: Baseline persistent lexical/vector index and unit-RRF implementation being replaced
     - Path: repo://ttmp/2026/07/09/TRANSCRIPT-RAG-PLAYGROUND--agentsview-inspired-javascript-transcript-rag-playground/scripts/playground/verbs/lib/evaluation.js
@@ -29,6 +29,8 @@ LastUpdated: 2026-07-10T16:54:30.913186251-04:00
 WhatFor: Specify the replacement JavaScript pipeline, data contracts, retrieval behavior, implementation order, and validation strategy for summary-assisted transcript RAG.
 WhenToUse: Read before implementing any task in TRANSCRIPT-RAG-SUMMARIZATION or reviewing its schema and retrieval decisions.
 ---
+
+
 
 
 # Summarization representation architecture and implementation guide

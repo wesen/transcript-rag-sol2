@@ -41,3 +41,12 @@ Step 4: added Geppetto-backed structured summary and synthetic-question generati
 - /home/manuel/code/wesen/2026-07-09--transcript-rag-sol2/ttmp/2026/07/10/TRANSCRIPT-RAG-SUMMARIZATION--multi-representation-transcript-rag-with-summaries/scripts/06-run-live-summary-smoke.sh — Reproducible live generation and cache smoke
 - /home/manuel/code/wesen/2026-07-09--transcript-rag-sol2/ttmp/2026/07/10/TRANSCRIPT-RAG-SUMMARIZATION--multi-representation-transcript-rag-with-summaries/scripts/playground/verbs/lib/rag.js — Geppetto summarizer, strict response extractor, and cache
 
+
+## 2026-07-11
+
+Step 5: pinned released goja-text v0.1.2 in host configuration and generation identity; offline contracts rebuilt successfully (commit 8298657)
+
+### Related Files
+
+- /home/manuel/code/wesen/2026-07-09--transcript-rag-sol2/ttmp/2026/07/10/TRANSCRIPT-RAG-SUMMARIZATION--multi-representation-transcript-rag-with-summaries/scripts/playground/xgoja.yaml — Released module version and local development replacement
+

@@ -10,7 +10,7 @@
 - [x] Implement content-addressed representation caching and extend generation fingerprints <!-- t:17wl -->
 - [ ] Replace the Bleve schema with multi-representation records and independent retrieval channels <!-- t:aew2 -->
 - [ ] Implement reciprocal-rank fusion, parent collapse, and raw-source hydration <!-- t:pl3o -->
-- [ ] Add fixtures and self-tests for provenance, cache invalidation, fusion, and citation preservation <!-- t:ofwb -->
+- [x] Add fixtures and self-tests for provenance, cache invalidation, fusion, and citation preservation <!-- t:ofwb -->
 - [ ] Run raw-only, summary-only, raw-plus-summary, raw-plus-questions, and all-representation experiments <!-- t:lu2f -->
 - [ ] Evaluate retrieval quality, latency, storage, and generation cost against the baseline <!-- t:44mk -->
 - [ ] Document results, update the diary after each task, and commit at implementation checkpoints <!-- t:0m48 -->

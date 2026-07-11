@@ -13,20 +13,29 @@ Owners: []
 RelatedFiles:
     - Path: repo://ttmp/2026/07/10/TRANSCRIPT-RAG-SUMMARIZATION--multi-representation-transcript-rag-with-summaries/design-doc/01-summarization-representation-architecture-and-implementation-guide.md
       Note: Binding architecture and implementation sequence created in Step 1
+    - Path: repo://ttmp/2026/07/10/TRANSCRIPT-RAG-SUMMARIZATION--multi-representation-transcript-rag-with-summaries/scripts/06-run-live-summary-smoke.sh
+      Note: Reproducible live generation and cache-hit smoke (commit c482bc3)
     - Path: repo://ttmp/2026/07/10/TRANSCRIPT-RAG-SUMMARIZATION--multi-representation-transcript-rag-with-summaries/scripts/playground/verbs/lib/rag.js
-      Note: Hard-cut v2 experiment, goja-text source chunks, representation records, memory retrieval, parent RRF, and hydration
+      Note: |-
+        Hard-cut v2 experiment, goja-text source chunks, representation records, memory retrieval, parent RRF, and hydration
+        Live Geppetto summary generation, response parsing, and content-addressed cache (commits c482bc3, 8298657)
     - Path: repo://ttmp/2026/07/10/TRANSCRIPT-RAG-SUMMARIZATION--multi-representation-transcript-rag-with-summaries/scripts/playground/verbs/selftest.js
-      Note: Offline v2 contract and invariant coverage
+      Note: |-
+        Offline v2 contract and invariant coverage
+        Offline parser and cache invalidation regression coverage (commit c482bc3)
     - Path: repo://ttmp/2026/07/10/TRANSCRIPT-RAG-SUMMARIZATION--multi-representation-transcript-rag-with-summaries/scripts/playground/xgoja-vectors.yaml
       Note: Vector generated host registers the same chunking provider and local revision
     - Path: repo://ttmp/2026/07/10/TRANSCRIPT-RAG-SUMMARIZATION--multi-representation-transcript-rag-with-summaries/scripts/playground/xgoja.yaml
-      Note: Normal generated host registers the unmerged goja-text chunking provider
+      Note: |-
+        Normal generated host registers the released goja-text chunking provider
+        Released goja-text v0.1.2 host pin (commit 8298657)
 ExternalSources: []
 Summary: Chronological record of design, implementation, experiments, failures, validation, and commits for the summarization RAG work.
 LastUpdated: 2026-07-10T16:54:30.9864225-04:00
 WhatFor: Preserve the exact implementation sequence, decisions, commands, failures, validation evidence, and commit boundaries for this ticket.
 WhenToUse: Read before resuming work and update immediately after each research, implementation, debugging, or validation step.
 ---
+
 
 
 
@@ -283,6 +292,125 @@ The normal generated host compiles and its complete smoke script passes. On the 
 ./dist/transcript-rag-representations playground rag search fixtures/sample.minitrace.json \
   "Which tool failure was fixed?" --max-runes 120 --overlap-spans 1 --limit 3 --output json
 ```
+
+## Step 4: Generate cached structured summaries through released Geppetto and goja-text
+
+This checkpoint made the representation stage live. A Geppetto JavaScript agent now summarizes each source-preserving chunk with an explicitly selected local Ollama profile, validates a structured response, derives separate summary and question records, and caches the validated result by source-text and generator identity. The live smoke exercised the released Geppetto `v0.13.5` profile normalization path and the released goja-text `v0.1.2` provider.
+
+The first live run also exposed a concrete Qwen3 behavior: it emits a completed `<think>…</think>` block before its JSON payload. The summarizer now removes only that leading completed block and an optional Markdown code fence before parsing. It continues to reject unterminated reasoning blocks and invalid schemas rather than guessing at arbitrary text.
+
+### Prompt Context
+
+**User prompt (verbatim):** "ok, go ahead."
+
+**Assistant interpretation:** Resume the active summarization ticket, make the planned Geppetto generation path runnable, validate it with the local Ollama environment, and preserve task-by-task documentation and commits.
+
+**Inferred user intent:** Move beyond a designed summary-representation pipeline to a locally testable implementation that can generate and cache real transcript summaries before the persistent multi-representation index work begins.
+
+**Commit (code):** `c482bc377759256e7c1d3e3628dcfb32551ed3b5` — "Add cached Geppetto transcript summarizer"
+
+**Commit (release pin and documentation):** `8298657abe25c15e28eb984074a4af72e886b6cb` — "Pin transcript RAG to goja-text v0.1.2"
+
+### What I did
+
+- Added the `ollama-summary-qwen3-4b` Geppetto inference profile with local HTTP and loopback permission, deterministic temperature, a 120-second timeout, and a 1200-token ceiling.
+- Added `rag.representations.geppettoSummarizer`, which resolves the named profile, creates an independent session for each source chunk, requests the `transcript-rag-summary/v1` JSON schema, and validates the result before creating representation records.
+- Added a content-addressed file cache keyed by the parent text hash, representation kind, and full generator identity (profile, chat settings, prompt hash, schema, and question count).
+- Added a `playground rag summarize` command, a single-passage live fixture, response-extraction and cache-invalidation self-tests, and `scripts/06-run-live-summary-smoke.sh`.
+- Repointed both generated hosts from the removed development worktree to the released `/home/manuel/code/wesen/go-go-golems/goja-text` checkout and pinned their module version and plan identity to `v0.1.2`.
+- Fast-forwarded the local Geppetto checkout from a stale main branch to released `v0.13.5` before rebuilding the host; that checkout had been eight commits behind and otherwise lacked the merged sparse-profile normalizer.
+
+### Why
+
+- A summary representation is only useful if its source, generator settings, and cached output are attributable and safely reusable.
+- Each chunk uses a separate session so generated text cannot inherit conversational state from a previous chunk.
+- Qwen3 reasoning text is not part of the structured contract; removing a tightly delimited prefix lets a locally selected model comply without weakening schema validation.
+- Using released dependency versions makes future experiment results reproducible and removes the now-deleted worktree as a hidden prerequisite.
+
+### What worked
+
+- The generated host resolved goja-text `v0.1.2` through `xgoja doctor`, rebuilt successfully, and passed all ten offline contracts.
+- The live smoke completed successfully (`exit=0`) against local Ollama `qwen3:4b`.
+- Its first run produced one raw record, one structured summary record, and three question records for one source chunk; it recorded one cache miss and one cache write.
+- Its second run recorded one cache hit with zero misses, invalid entries, or writes.
+- The live model output correctly identified the in-memory mapping problem, the persistent Scorch decision, the `bleve-rag.js` artifact, and the follow-up retrieval smoke action from the fixture.
+
+### What didn't work
+
+- The first host rebuild failed because the ticket still referenced a deleted worktree:
+
+  ```text
+  reading /home/manuel/workspaces/2026-07-10/goja-text-chunking/goja-text/go.mod: open ...: no such file or directory
+  ```
+
+  The released goja-text checkout at `v0.1.2` replaced that stale path.
+
+- The first live attempt used the stale local Geppetto checkout and failed at session construction:
+
+  ```text
+  GoError: no openai settings
+  ```
+
+  Remote inspection confirmed that the checkout was behind `origin/main`; fast-forwarding to `v0.13.5` supplied the merged provider-default normalization.
+
+- The next live response completed but initially failed strict parsing:
+
+  ```text
+  SyntaxError: invalid character '<' looking for beginning of value at parse (native)
+  ```
+
+  The underlying Qwen3 response began with a reasoning block. The narrowly scoped extractor and regression test resolved it.
+
+### What I learned
+
+- The xgoja host uses local module replacements at build time; updating a release does not update an already-stale checkout automatically.
+- Successful `agent().inference(...).build()` and successful session execution are separate validation points. The released Geppetto sparse-settings change is required for this session-centered API path.
+- A summary cache must store validated structured data, not raw model text, so corrupted or incompatible entries can be rejected and regenerated deterministically.
+- Qwen3’s reasoning output needs a well-defined boundary between transport/model behavior and the representation schema; only a leading, closed `<think>` block is accepted as removable transport text.
+
+### What was tricky to build
+
+- The source must remain the sole citation authority even though a generated summary and several questions are indexed separately. The cache stores only the structured generated object; representation records retain their parent source-chunk key.
+- Cache keys must invalidate when any retrieval-affecting generator input changes. Hashing only the chunk text would incorrectly reuse a summary across a changed prompt, model profile, question count, or output schema.
+- The live smoke needs one slow model call but should prove cache behavior without a second model call. Its second command shares the cache root and checks hit/write counters rather than relying on elapsed time.
+
+### What warrants a second pair of eyes
+
+- The Qwen3 extractor intentionally permits only a leading completed reasoning block and one outer code fence. Review whether another supported provider has a documented wrapper that merits explicit handling rather than broad text recovery.
+- The current profile allows a 1200-token result and can take roughly minutes on this CPU-backed local model. Review a smaller response ceiling or provider-specific no-reasoning configuration before scaling the corpus.
+- This checkpoint proves generation and cache semantics only. The current retrieval store is still in-memory; summary and question embeddings are not yet persisted in a Bleve generation.
+
+### What should be done in the future
+
+- Replace the persistent Bleve chunk schema with multi-representation records and separate raw, summary, and question channels.
+- Apply parent-level reciprocal-rank fusion and source hydration to persisted results.
+- Run the controlled representation matrix and compare quality, latency, generation cost, and index size against the raw baseline.
+
+### Code review instructions
+
+- Start with `scripts/playground/verbs/lib/rag.js`: `geppettoSummarizer`, `parseStructuredSummaryResponse`, and `cachedSummarizer`.
+- Review `scripts/playground/profiles.yaml` for the local trust-boundary opt-ins and `scripts/06-run-live-summary-smoke.sh` for the reproducible live contract.
+- Run `scripts/01-run-playground-smoke.sh` for offline checks, then `scripts/06-run-live-summary-smoke.sh` with local Ollama `qwen3:4b` for the live cache path.
+
+### Technical details
+
+The generation and retrieval-evidence relationship is now:
+
+```text
+source chunk (exact transcript range)
+  -> structured summary + synthetic questions (generated, cached)
+  -> separate representation records (parentChunkKey retained)
+  -> future independent vector channels
+  -> future parent collapse and raw-source hydration
+```
+
+The cache identity is conceptually:
+
+```text
+SHA-256(parentTextHash, "structured-summary", generatorIdentity)
+```
+
+where `generatorIdentity` contains the profile, resolved chat settings, prompt hash, output schema, and requested question count.
 
 ## Diary update protocol
 
