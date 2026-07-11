@@ -1,14 +1,17 @@
 const bleve = require("bleve");
 
+const REPRESENTATION_KINDS = new Set(["raw", "summary", "question"]);
 const STORED_FIELDS = [
   "text",
-  "unitKey",
+  "representationKind",
+  "parentChunkKey",
+  "parentUnitKey",
   "sessionId",
-  "kind",
   "ordinalStart",
   "ordinalEnd",
   "anchorOrdinal",
-  "contentHash",
+  "textHash",
+  "generatorFingerprint",
 ];
 
 function positiveInteger(value, name) {
@@ -17,24 +20,28 @@ function positiveInteger(value, name) {
   return parsed;
 }
 
+function representationKind(value) {
+  const kind = String(value || "");
+  if (!REPRESENTATION_KINDS.has(kind)) throw new Error(`unknown representation kind ${kind}`);
+  return kind;
+}
+
 function makeMapping(dimensions) {
   const text = bleve.field().text().store(true).includeTermVectors(true).build();
   const keyword = bleve.field().keyword().store(true).build();
-  const embedding = bleve.field()
-    .vector(dimensions)
-    .similarity("cosine")
-    .optimizedFor("recall")
-    .build();
+  const embedding = bleve.field().vector(dimensions).similarity("cosine").optimizedFor("recall").build();
   const document = bleve.docMapping()
     .dynamic(false)
     .field("text", text)
-    .field("unitKey", keyword)
+    .field("representationKind", keyword)
+    .field("parentChunkKey", keyword)
+    .field("parentUnitKey", keyword)
     .field("sessionId", keyword)
-    .field("kind", keyword)
     .field("ordinalStart", keyword)
     .field("ordinalEnd", keyword)
     .field("anchorOrdinal", keyword)
-    .field("contentHash", keyword)
+    .field("textHash", keyword)
+    .field("generatorFingerprint", keyword)
     .field("embedding", embedding)
     .build();
   return bleve.mapping().defaultMapping(document).build();
@@ -45,12 +52,14 @@ function normalizeHit(hit, rank) {
   return {
     rank,
     score: Number(hit.score),
-    chunkKey: String(hit.id),
-    unitKey: String(fields.unitKey),
+    representationKey: String(hit.id),
+    representationKind: representationKind(fields.representationKind),
+    parentChunkKey: String(fields.parentChunkKey),
+    parentUnitKey: String(fields.parentUnitKey),
     sessionId: String(fields.sessionId),
-    kind: String(fields.kind),
     text: String(fields.text),
-    contentHash: String(fields.contentHash),
+    textHash: String(fields.textHash),
+    generatorFingerprint: String(fields.generatorFingerprint || ""),
     citation: {
       sessionId: String(fields.sessionId),
       ordinalStart: Number(fields.ordinalStart),
@@ -60,186 +69,94 @@ function normalizeHit(hit, rank) {
   };
 }
 
-function collapseByUnit(hits) {
-  const seen = new Set();
-  const units = [];
-  for (const hit of hits) {
-    if (seen.has(hit.unitKey)) continue;
-    seen.add(hit.unitKey);
-    units.push(hit);
-  }
-  return units;
-}
-
-function fuseUnitRrf(lexicalHits, semanticHits, options) {
-  const rankConstant = positiveInteger(options?.rankConstant || 60, "RRF rank constant");
-  const limit = positiveInteger(options?.limit || 5, "search limit");
-  const candidates = new Map();
-  const add = (name, hits) => {
-    for (const hit of collapseByUnit(hits)) {
-      let candidate = candidates.get(hit.unitKey);
-      if (!candidate) {
-        candidate = { unitKey: hit.unitKey, score: 0, components: {}, representatives: {} };
-        candidates.set(hit.unitKey, candidate);
-      }
-      candidate.score += 1 / (rankConstant + hit.rank);
-      candidate.components[name] = { rank: hit.rank, score: hit.score, chunkKey: hit.chunkKey };
-      candidate.representatives[name] = hit;
-    }
-  };
-  add("lexical", lexicalHits);
-  add("semantic", semanticHits);
-
-  return Array.from(candidates.values())
-    .map(candidate => {
-      const lexical = candidate.representatives.lexical;
-      const semantic = candidate.representatives.semantic;
-      const representative = !lexical ? semantic
-        : !semantic ? lexical
-          : lexical.rank <= semantic.rank ? lexical : semantic;
-      return {
-        ...representative,
-        score: candidate.score,
-        components: candidate.components,
-      };
-    })
-    .sort((left, right) => right.score - left.score || left.unitKey.localeCompare(right.unitKey))
-    .slice(0, limit)
-    .map((hit, index) => ({ ...hit, rank: index + 1 }));
-}
-
 function validateOptions(options) {
-  if (!bleve.vectorSupport) {
-    throw new Error("Bleve transcript index requires an xgoja binary built with the vectors tag and FAISS");
-  }
+  if (!bleve.vectorSupport) throw new Error("Bleve representation index requires an xgoja binary built with the vectors tag and FAISS");
   const embedder = options?.embedder;
   if (!embedder || typeof embedder.embed !== "function" || typeof embedder.embedBatch !== "function") {
-    throw new Error("Bleve transcript index requires an embedder with embed() and embedBatch()");
+    throw new Error("Bleve representation index requires an embedder with embed() and embedBatch()");
   }
-  const model = embedder.model();
-  const dimensions = positiveInteger(model.dimensions, "embedding dimensions");
+  const dimensions = positiveInteger(embedder.model().dimensions, "embedding dimensions");
   const path = String(options?.path || "");
-  if (!path) throw new Error("Bleve transcript index requires an explicit persistent index path");
+  if (!path) throw new Error("Bleve representation index requires an explicit persistent index path");
   return { embedder, dimensions, path };
+}
+
+function indexDocument(representation, vector) {
+  if (!representation || representation.schema !== "transcript-rag-representation/v2") {
+    throw new Error("index requires transcript-rag-representation/v2 records");
+  }
+  const kind = representationKind(representation.kind);
+  const citation = representation.citation || {};
+  if (!representation.key || !representation.parentChunkKey || !representation.parentUnitKey || !representation.textHash) {
+    throw new Error("representation is missing key, parent keys, or text hash");
+  }
+  return {
+    text: String(representation.text),
+    representationKind: kind,
+    parentChunkKey: String(representation.parentChunkKey),
+    parentUnitKey: String(representation.parentUnitKey),
+    sessionId: String(representation.sessionId),
+    ordinalStart: String(citation.ordinalStart),
+    ordinalEnd: String(citation.ordinalEnd),
+    anchorOrdinal: String(citation.anchorOrdinal),
+    textHash: String(representation.textHash),
+    generatorFingerprint: String(representation.generator?.settingsFingerprint || ""),
+    embedding: vector,
+  };
 }
 
 function wrap(index, options) {
   const { embedder, dimensions, path } = options;
   const execute = request => index.search(request).hits.map((hit, offset) => normalizeHit(hit, offset + 1));
-  const lexical = (query, window) => execute(bleve.search()
-    .query(bleve.match(query).field("text"))
-    .fields(STORED_FIELDS)
-    .size(window)
-    .build());
-  const semantic = (query, window) => execute(bleve.search()
-    .query(bleve.matchNone())
-    .knnOperator("or")
-    .knn("embedding", embedder.embed(query), window, 1.0)
-    .fields(STORED_FIELDS)
-    .size(window)
-    .build());
-  const nativeRrf = (query, window, rankConstant) => execute(bleve.search()
-    .query(bleve.match(query).field("text"))
-    .knn("embedding", embedder.embed(query), window, 1.0)
-    .score("rrf")
-    .scoreRankConstant(rankConstant)
-    .scoreWindowSize(window)
-    .fields(STORED_FIELDS)
-    .size(window)
-    .build());
+  const kindFilter = kind => bleve.term(representationKind(kind)).field("representationKind");
 
   return {
     describe: () => ({
-      name: "bleve-transcript-v1",
+      name: "bleve-representations-v2",
+      mapping: "transcript-rag-representation-document/v2",
       storage: "scorch",
       path,
       dimensions,
       metric: "cosine",
-      indexedChunks: index.docCount(),
+      indexedRepresentations: index.docCount(),
     }),
-    indexChunks(chunks) {
-      const vectors = embedder.embedBatch(chunks.map(chunk => chunk.content));
+    indexRepresentations(representations) {
+      if (!Array.isArray(representations)) throw new Error("indexRepresentations requires an array");
+      const vectors = embedder.embedBatch(representations.map(representation => String(representation.text)));
+      if (!Array.isArray(vectors) || vectors.length !== representations.length) {
+        throw new Error("embedBatch returned a vector count different from representation count");
+      }
       const batch = index.newBatch();
-      chunks.forEach((chunk, offset) => {
-        batch.index(chunk.key, {
-          text: chunk.content,
-          unitKey: chunk.unitKey,
-          sessionId: chunk.sessionId,
-          kind: chunk.kind,
-          ordinalStart: String(chunk.ordinalStart),
-          ordinalEnd: String(chunk.ordinalEnd),
-          anchorOrdinal: String(chunk.anchorOrdinal),
-          contentHash: chunk.contentHash,
-          embedding: vectors[offset],
-        });
-      });
+      representations.forEach((representation, offset) => batch.index(String(representation.key), indexDocument(representation, vectors[offset])));
       batch.execute();
-      return { submitted: chunks.length, indexedChunks: index.docCount() };
+      return { submitted: representations.length, indexedRepresentations: index.docCount() };
     },
-    search(query, searchOptions) {
-      const mode = String(searchOptions?.mode || "unit-rrf");
-      const limit = positiveInteger(searchOptions?.limit || 5, "search limit");
-      const rankConstant = positiveInteger(searchOptions?.rankConstant || 60, "RRF rank constant");
-      const requestedWindow = positiveInteger(searchOptions?.overfetch || Math.max(limit * 4, 200), "overfetch window");
-      const documentCount = index.docCount();
-      const window = Math.min(Math.max(limit, requestedWindow), documentCount);
-      if (window === 0) return { mode, limit, overfetch: 0, rankConstant, hits: [] };
-
+    searchChannel(searchOptions) {
+      const kind = representationKind(searchOptions?.kind);
+      const mode = String(searchOptions?.mode || "");
+      const query = String(searchOptions?.query || "").trim();
+      if (!query) throw new Error("channel search query is required");
+      const requestedWindow = positiveInteger(searchOptions?.overfetch || 100, "channel overfetch");
+      const window = Math.min(requestedWindow, index.docCount());
+      if (window === 0) return [];
+      const filter = kindFilter(kind);
       if (mode === "lexical") {
-        return {
-          mode,
-          limit,
-          overfetch: window,
-          hits: collapseByUnit(lexical(query, window)).slice(0, limit).map((hit, index) => ({
-            ...hit,
-            rank: index + 1,
-            components: { lexical: { rank: hit.rank, score: hit.score, chunkKey: hit.chunkKey } },
-          })),
-        };
+        return execute(bleve.search()
+          .query(bleve.conjunction(bleve.match(query).field("text"), filter))
+          .fields(STORED_FIELDS)
+          .size(window)
+          .build());
       }
-      if (mode === "semantic") {
-        const semanticHits = semantic(query, window);
-        if (documentCount > 0 && semanticHits.length === 0) {
-          throw new Error("vector search returned no candidates; verify that the index uses persistent Scorch storage");
-        }
-        return {
-          mode,
-          limit,
-          overfetch: window,
-          hits: collapseByUnit(semanticHits).slice(0, limit).map((hit, index) => ({
-            ...hit,
-            rank: index + 1,
-            components: { semantic: { rank: hit.rank, score: hit.score, chunkKey: hit.chunkKey } },
-          })),
-        };
+      if (mode === "vector") {
+        return execute(bleve.search()
+          .query(filter)
+          .knnOperator("or")
+          .knn("embedding", embedder.embed(query), window, 1.0)
+          .fields(STORED_FIELDS)
+          .size(window)
+          .build());
       }
-      if (mode === "native-rrf") {
-        return {
-          mode,
-          limit,
-          overfetch: window,
-          rankConstant,
-          hits: collapseByUnit(nativeRrf(query, window, rankConstant)).slice(0, limit).map((hit, index) => ({
-            ...hit,
-            rank: index + 1,
-            components: { nativeRrf: { rank: hit.rank, score: hit.score, chunkKey: hit.chunkKey } },
-          })),
-        };
-      }
-      if (mode !== "unit-rrf") throw new Error(`unknown search mode ${mode}`);
-      const lexicalHits = lexical(query, window);
-      const semanticHits = semantic(query, window);
-      if (documentCount > 0 && semanticHits.length === 0) {
-        throw new Error("vector search returned no candidates; verify that the index uses persistent Scorch storage");
-      }
-      return {
-        mode,
-        limit,
-        overfetch: window,
-        rankConstant,
-        componentCounts: { lexical: lexicalHits.length, semantic: semanticHits.length },
-        hits: fuseUnitRrf(lexicalHits, semanticHits, { limit, rankConstant }),
-      };
+      throw new Error(`unknown representation channel mode ${mode}`);
     },
     close: () => index.close(),
   };
@@ -248,7 +165,7 @@ function wrap(index, options) {
 function create(options) {
   const validated = validateOptions(options);
   const adapter = wrap(bleve.create(validated.path).mapping(makeMapping(validated.dimensions)).build(), validated);
-  if (options?.chunks) adapter.indexChunks(options.chunks);
+  if (options?.representations) adapter.indexRepresentations(options.representations);
   return adapter;
 }
 
@@ -257,4 +174,4 @@ function open(options) {
   return wrap(bleve.open(validated.path).build(), validated);
 }
 
-module.exports = { collapseByUnit, create, fuseUnitRrf, normalizeHit, open };
+module.exports = { create, indexDocument, normalizeHit, open, representationKind };
