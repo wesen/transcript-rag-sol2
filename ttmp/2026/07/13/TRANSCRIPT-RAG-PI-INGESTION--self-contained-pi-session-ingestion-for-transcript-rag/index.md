@@ -1,7 +1,7 @@
 ---
 Title: Self-contained Pi session ingestion for transcript RAG
 Ticket: TRANSCRIPT-RAG-PI-INGESTION
-Status: active
+Status: complete
 Topics:
     - javascript
     - rag
@@ -12,10 +12,11 @@ Owners: []
 RelatedFiles: []
 ExternalSources: []
 Summary: Self-contained, reproducible ingestion of selected Pi JSONL sessions into a normalized corpus archive for transcript RAG experiments.
-LastUpdated: 2026-07-13T16:29:52.675565079-04:00
+LastUpdated: 2026-07-13T17:55:55.652679365-04:00
 WhatFor: Keep transcript ingestion independent of sibling prototypes while preserving immutable source data and reproducible corpus identity.
 WhenToUse: Read before building a corpus from Pi sessions or running representation experiments.
 ---
+
 
 # Self-contained Pi session ingestion for transcript RAG
 

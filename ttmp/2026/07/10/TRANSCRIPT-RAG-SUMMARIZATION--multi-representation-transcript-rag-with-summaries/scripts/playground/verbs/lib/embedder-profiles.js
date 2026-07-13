@@ -27,10 +27,10 @@ function withIdentity(embedder, provider, profile) {
 function create(profile) {
   const slug = String(profile || DEFAULT_PROFILE);
   if (slug === DETERMINISTIC_PROFILE) {
-    return withIdentity(rag.embedders.hash({ dimensions: 64 }), "deterministic", slug);
+    return withIdentity(rag.embeddings.hash({ dimensions: 64 }), "deterministic", slug);
   }
   const settings = gp.inferenceProfiles.resolve(slug);
-  return withIdentity(rag.embedders.geppetto(settings), "geppetto", slug);
+  return withIdentity(rag.embeddings.geppetto(settings), "geppetto", slug);
 }
 
 function fromSpec(spec) {

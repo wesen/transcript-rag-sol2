@@ -35,6 +35,8 @@ profiles:
         type: ollama
         engine: nomic-embed-text
         dimensions: 768
+        cache_type: file
+        cache_directory: ./.geppetto/embeddings-cache/ollama-nomic-embed-text
   local-embedding-shape:
     slug: local-embedding-shape
     display_name: Offline Ollama embedding configuration shape
