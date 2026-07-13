@@ -25,10 +25,11 @@ xgoja build \
   --xgoja-replace "${xgoja_checkout}"
 
 "${binary}" playground vector vector-search "${sample}" "semantic retrieval" \
-  --chunk-size 120 \
-  --chunk-overlap 18 \
+  --max-runes 120 \
+  --overlap-spans 1 \
   --limit 3 \
-  --mode unit-rrf \
+  --channels raw.lexical,raw.vector,summary.vector,question.vector \
+  --collapse unit \
   --overfetch 20 \
   --index-path "${index_path}" \
   --output json
@@ -36,10 +37,11 @@ xgoja build \
 "${binary}" playground vector-tests representation-index-tests --output json
 
 "${binary}" playground vector vector-search "${sample}" "semantic retrieval" \
-  --chunk-size 120 \
-  --chunk-overlap 18 \
+  --max-runes 120 \
+  --overlap-spans 1 \
   --limit 3 \
-  --mode native-rrf \
+  --channels raw.lexical,summary.lexical,question.lexical \
+  --collapse chunk \
   --overfetch 20 \
   --index-path "${native_index_path}" \
   --output json

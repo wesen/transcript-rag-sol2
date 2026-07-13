@@ -26,6 +26,39 @@ function representationKind(value) {
   return kind;
 }
 
+function retrievalChannel(value) {
+  const parts = String(value || "").split(".");
+  if (parts.length !== 2) throw new Error(`retrieval channel must be <kind>.<mode>, got ${value}`);
+  const kind = representationKind(parts[0]);
+  const mode = parts[1];
+  if (mode !== "lexical" && mode !== "vector") throw new Error(`unknown retrieval channel mode ${mode}`);
+  return { name: `${kind}.${mode}`, kind, mode };
+}
+
+function retrievalOptions(options) {
+  const channels = Array.from(options?.channels || []);
+  if (channels.length === 0) throw new Error("retrieval requires at least one channel");
+  const collapse = String(options?.collapse || "chunk");
+  if (collapse !== "chunk" && collapse !== "unit") throw new Error("retrieval collapse must be chunk or unit");
+  return {
+    channels: channels.map(retrievalChannel),
+    limit: positiveInteger(options?.limit || 5, "retrieval limit"),
+    overfetch: positiveInteger(options?.overfetch || 20, "retrieval overfetch"),
+    rankConstant: positiveInteger(options?.rankConstant || 60, "retrieval rank constant"),
+    collapse,
+  };
+}
+
+function sourceChunksByKey(chunks) {
+  const result = new Map();
+  for (const chunk of chunks || []) {
+    if (!chunk?.key) throw new Error("source chunk is missing key");
+    if (result.has(chunk.key)) throw new Error(`duplicate source chunk ${chunk.key}`);
+    result.set(chunk.key, chunk);
+  }
+  return result;
+}
+
 function makeMapping(dimensions) {
   const text = bleve.field().text().store(true).includeTermVectors(true).build();
   const keyword = bleve.field().keyword().store(true).build();
@@ -109,6 +142,33 @@ function wrap(index, options) {
   const { embedder, dimensions, path } = options;
   const execute = request => index.search(request).hits.map((hit, offset) => normalizeHit(hit, offset + 1));
   const kindFilter = kind => bleve.term(representationKind(kind)).field("representationKind");
+  const chunksByKey = sourceChunksByKey(options?.chunks);
+  const searchChannel = searchOptions => {
+    const kind = representationKind(searchOptions?.kind);
+    const mode = String(searchOptions?.mode || "");
+    const query = String(searchOptions?.query || "").trim();
+    if (!query) throw new Error("channel search query is required");
+    const requestedWindow = positiveInteger(searchOptions?.overfetch || 100, "channel overfetch");
+    const window = Math.min(requestedWindow, index.docCount());
+    if (window === 0) return [];
+    const filter = kindFilter(kind);
+    if (mode === "lexical") {
+      return execute(bleve.search()
+        .query(bleve.conjunction(bleve.match(query).field("text"), filter))
+        .fields(STORED_FIELDS)
+        .size(window)
+        .build());
+    }
+    if (mode === "vector") {
+      return execute(bleve.search()
+        .query(bleve.matchNone())
+        .knnWithFilter("embedding", embedder.embed(query), window, filter, 1.0)
+        .fields(STORED_FIELDS)
+        .size(window)
+        .build());
+    }
+    throw new Error(`unknown representation channel mode ${mode}`);
+  };
 
   return {
     describe: () => ({
@@ -131,31 +191,50 @@ function wrap(index, options) {
       batch.execute();
       return { submitted: representations.length, indexedRepresentations: index.docCount() };
     },
-    searchChannel(searchOptions) {
-      const kind = representationKind(searchOptions?.kind);
-      const mode = String(searchOptions?.mode || "");
-      const query = String(searchOptions?.query || "").trim();
-      if (!query) throw new Error("channel search query is required");
-      const requestedWindow = positiveInteger(searchOptions?.overfetch || 100, "channel overfetch");
-      const window = Math.min(requestedWindow, index.docCount());
-      if (window === 0) return [];
-      const filter = kindFilter(kind);
-      if (mode === "lexical") {
-        return execute(bleve.search()
-          .query(bleve.conjunction(bleve.match(query).field("text"), filter))
-          .fields(STORED_FIELDS)
-          .size(window)
-          .build());
+    searchChannel,
+    retrieve(query, options) {
+      const request = retrievalOptions(options);
+      const candidates = new Map();
+      for (const channel of request.channels) {
+        const hits = searchChannel({ ...channel, query, overfetch: request.overfetch });
+        const seenParents = new Set();
+        let parentRank = 0;
+        for (const hit of hits) {
+          const collapseKey = request.collapse === "unit" ? hit.parentUnitKey : hit.parentChunkKey;
+          if (seenParents.has(collapseKey)) continue;
+          seenParents.add(collapseKey);
+          parentRank += 1;
+          let candidate = candidates.get(collapseKey);
+          if (!candidate) {
+            candidate = {
+              collapseKey,
+              parentChunkKey: hit.parentChunkKey,
+              parentUnitKey: hit.parentUnitKey,
+              score: 0,
+              components: {},
+            };
+            candidates.set(collapseKey, candidate);
+          } else if (hit.parentChunkKey.localeCompare(candidate.parentChunkKey) < 0) {
+            candidate.parentChunkKey = hit.parentChunkKey;
+          }
+          candidate.score += 1 / (request.rankConstant + parentRank);
+          candidate.components[channel.name] = {
+            rank: parentRank,
+            score: hit.score,
+            representationKey: hit.representationKey,
+            representationKind: hit.representationKind,
+            text: hit.text,
+          };
+        }
       }
-      if (mode === "vector") {
-        return execute(bleve.search()
-          .query(bleve.matchNone())
-          .knnWithFilter("embedding", embedder.embed(query), window, filter, 1.0)
-          .fields(STORED_FIELDS)
-          .size(window)
-          .build());
-      }
-      throw new Error(`unknown representation channel mode ${mode}`);
+      return Array.from(candidates.values())
+        .sort((left, right) => right.score - left.score || left.collapseKey.localeCompare(right.collapseKey))
+        .slice(0, request.limit)
+        .map((candidate, offset) => {
+          const evidence = chunksByKey.get(candidate.parentChunkKey);
+          if (!evidence) throw new Error(`missing evidence chunk ${candidate.parentChunkKey}`);
+          return { ...candidate, rank: offset + 1, evidence };
+        });
     },
     close: () => index.close(),
   };
@@ -163,14 +242,14 @@ function wrap(index, options) {
 
 function create(options) {
   const validated = validateOptions(options);
-  const adapter = wrap(bleve.create(validated.path).mapping(makeMapping(validated.dimensions)).build(), validated);
+  const adapter = wrap(bleve.create(validated.path).mapping(makeMapping(validated.dimensions)).build(), { ...validated, chunks: options?.chunks });
   if (options?.representations) adapter.indexRepresentations(options.representations);
   return adapter;
 }
 
 function open(options) {
   const validated = validateOptions(options);
-  return wrap(bleve.open(validated.path).build(), validated);
+  return wrap(bleve.open(validated.path).build(), { ...validated, chunks: options?.chunks });
 }
 
 module.exports = { create, indexDocument, normalizeHit, open, representationKind };
