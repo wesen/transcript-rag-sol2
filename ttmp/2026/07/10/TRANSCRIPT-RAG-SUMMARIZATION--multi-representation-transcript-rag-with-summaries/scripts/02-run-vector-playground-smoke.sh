@@ -33,7 +33,7 @@ xgoja build \
   --index-path "${index_path}" \
   --output json
 
-"${binary}" playground vector-tests fusion-tests --output json
+"${binary}" playground vector-tests representation-index-tests --output json
 
 "${binary}" playground vector vector-search "${sample}" "semantic retrieval" \
   --chunk-size 120 \

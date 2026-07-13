@@ -149,9 +149,8 @@ function wrap(index, options) {
       }
       if (mode === "vector") {
         return execute(bleve.search()
-          .query(filter)
-          .knnOperator("or")
-          .knn("embedding", embedder.embed(query), window, 1.0)
+          .query(bleve.matchNone())
+          .knnWithFilter("embedding", embedder.embed(query), window, filter, 1.0)
           .fields(STORED_FIELDS)
           .size(window)
           .build());

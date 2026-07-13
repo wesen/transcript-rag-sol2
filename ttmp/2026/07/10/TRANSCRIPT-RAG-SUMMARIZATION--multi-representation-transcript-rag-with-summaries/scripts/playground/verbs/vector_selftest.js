@@ -1,61 +1,53 @@
+const fs = require("fs");
+const path = require("path");
+const rag = require("./lib/rag");
 const bleveRag = require("./lib/bleve-rag");
 
-__package__({
-  name: "vector-tests",
-  short: "Run deterministic tests for unit-level retrieval fusion",
-});
+__package__({ name: "vector-tests", short: "Run deterministic v2 representation-index tests" });
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-function hit(unitKey, chunkKey, rank, score) {
+function representation(kind, suffix, text, parentChunkKey) {
   return {
-    unitKey,
-    chunkKey,
-    rank,
-    score,
+    schema: "transcript-rag-representation/v2",
+    key: `representation:v2/${suffix}`,
+    parentChunkKey,
+    parentUnitKey: `unit:v1/${parentChunkKey}`,
     sessionId: "fixture",
-    kind: "assistant-run",
-    text: chunkKey,
-    contentHash: `hash:${chunkKey}`,
-    citation: { sessionId: "fixture", ordinalStart: rank, ordinalEnd: rank, anchorOrdinal: rank },
+    kind,
+    text,
+    textHash: `sha256:${rag.utilities.sha256(text)}`,
+    citation: { sessionId: "fixture", ordinalStart: 1, ordinalEnd: 1, anchorOrdinal: 1 },
+    generator: kind === "raw" ? null : { settingsFingerprint: "sha256:fixture-generator" },
   };
 }
 
-function fusionTests() {
-  const lexical = [
-    hit("unit-a", "a-lexical-1", 1, 9.0),
-    hit("unit-a", "a-lexical-2", 2, 8.0),
-    hit("unit-d", "d-lexical", 3, 7.5),
-    hit("unit-b", "b-lexical", 4, 7.0),
+function representationIndexTests() {
+  const root = path.join("work", "representation-index-selftest");
+  fs.rmSync(root, { recursive: true, force: true });
+  const representations = [
+    representation("raw", "raw", "raw evidence unique-token", "chunk-a"),
+    representation("summary", "summary", "summary unique-token decision", "chunk-a"),
+    representation("question", "question", "which unique-token decision was made", "chunk-a"),
   ];
-  const semantic = [
-    hit("unit-b", "b-semantic", 1, 0.95),
-    hit("unit-c", "c-semantic", 2, 0.90),
-    hit("unit-a", "a-semantic", 3, 0.85),
-  ];
-  const result = bleveRag.fuseUnitRrf(lexical, semantic, { limit: 3, rankConstant: 60 });
-  assert(result.length === 3, `expected three units, got ${result.length}`);
-  assert(new Set(result.map(item => item.unitKey)).size === 3, "fused results contain duplicate units");
-  const unitA = result.find(item => item.unitKey === "unit-a");
-  assert(unitA.components.lexical.rank === 1, "unit collapse did not retain the best lexical chunk rank");
-  assert(unitA.components.semantic.rank === 3, "semantic component rank was lost");
-  assert(unitA.components.lexical.score === 9.0, "lexical component score was lost");
-  assert(result[0].unitKey === "unit-a", "unit-level RRF ordering is not deterministic");
-  assert(result[0].score > result[1].score, "RRF score did not reflect component ranks");
-  return {
-    status: "pass",
-    checks: [
-      "duplicate-chunks-collapse-before-fusion",
-      "component-ranks-and-scores-preserved",
-      "deterministic-unit-order",
-    ],
-    hits: result,
-  };
+  const index = bleveRag.create({ path: root, embedder: rag.embeddings.hash({ dimensions: 32 }) });
+  try {
+    const indexed = index.indexRepresentations(representations);
+    assert(indexed.indexedRepresentations === 3, "expected three indexed representations");
+    const lexical = index.searchChannel({ kind: "summary", mode: "lexical", query: "unique-token", overfetch: 10 });
+    assert(lexical.length === 1 && lexical[0].representationKind === "summary", "lexical kind filter leaked another representation");
+    assert(lexical[0].parentChunkKey === "chunk-a" && lexical[0].representationKey.endsWith("summary"), "normalized lexical hit lost identity");
+    const vector = index.searchChannel({ kind: "question", mode: "vector", query: "unique-token decision", overfetch: 10 });
+    assert(vector.length === 1 && vector[0].representationKind === "question", "KNN kind filter leaked another representation");
+    index.indexRepresentations(representations);
+    assert(index.describe().indexedRepresentations === 3, "representation upsert changed document count");
+    return { status: "pass", checks: ["lexical-kind-isolation", "knn-kind-isolation", "normalized-hit-fields", "idempotent-upsert"] };
+  } finally {
+    index.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 }
 
-__verb__("fusionTests", {
-  name: "fusion-tests",
-  short: "Validate explicit unit-level RRF independently of Bleve scoring",
-});
+__verb__("representationIndexTests", { name: "representation-index-tests", short: "Validate v2 persistent representation index boundaries" });
