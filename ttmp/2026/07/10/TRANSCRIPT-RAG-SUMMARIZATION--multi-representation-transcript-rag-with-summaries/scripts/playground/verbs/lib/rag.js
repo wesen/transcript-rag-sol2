@@ -172,6 +172,27 @@ function minitraceFile(path) {
   };
 }
 
+function minitraceManifest(path) {
+  if (!path) throw new Error("minitrace manifest path is required");
+  const fs = require("fs");
+  const manifest = JSON.parse(fs.readFileSync(path, "utf8"));
+  if (manifest.schema !== "transcript-rag-pi-corpus-manifest/v1") {
+    throw new Error(`unsupported minitrace corpus manifest ${manifest.schema}`);
+  }
+  if (!Array.isArray(manifest.archives) || manifest.archives.length === 0) {
+    throw new Error("minitrace corpus manifest requires at least one archive");
+  }
+  const archives = manifest.archives.map(String).sort();
+  if (new Set(archives).size !== archives.length) throw new Error("minitrace corpus manifest has duplicate archives");
+  return {
+    kind: "minitrace-manifest",
+    describe: () => ({ kind: "minitrace-manifest", path, archiveCount: archives.length }),
+    plan: () => ({ kind: "minitrace-manifest", schema: manifest.schema, archiveCount: archives.length }),
+    load: () => normalizeRows(archives.flatMap(archive => minitraceFile(archive).load()))
+      .sort((left, right) => left.session_id.localeCompare(right.session_id) || left.turn_index - right.turn_index),
+  };
+}
+
 function encodeKeyPart(value) {
   return encodeURIComponent(String(value));
 }
@@ -840,7 +861,7 @@ function compile(spec, requireSearch) {
 
 module.exports = {
   experiment,
-  sources: { minitraceFile, rows: rowsSource },
+  sources: { minitraceFile, minitraceManifest, rows: rowsSource },
   units: { agentsViewRuns, turns: individualTurns },
   chunks: { gojaTextRecursive },
   representations: {
